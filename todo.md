@@ -306,7 +306,20 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
   only); proxy circularity flagged — METRIC CWSI is quasi-independent evidence at
   best, L4 wording must be agreement-never-truth.
 
-## Active openspec changes (updated 2026-11-28, WP-3 entry) — derived from the change folders; full task lists live in each `tasks.md`; triage index = `openspec/changes/INDEX.md`
+## Active openspec changes (updated 2026-11-29, WP-6 entry) — derived from the change folders; full task lists live in each `tasks.md`; triage index = `openspec/changes/INDEX.md`
+
+**`data-fix-and-colab-prep`** — ACTIVE, 22/33 (WP-6 2026-11-29, commits `68607ae`+`b26ab2b`). Canonical
+mirror of the v2 artifacts DONE and sha-verified (5 files additive to `Data/Processed/`; patches.zarr
+parity 12900/12900 byte-identical; frozen manifest hashes match proposal); six `patch_sigma.npz`
+sidecars discovered under `checkpoints/patch/patch_full_v2_ep10/` with all bindings re-verified
+(norm content `493f0395…`, `model_sha256`==sha256(last.pt) each) and seed-42 mirrored canonically with
+provenance; bundle sha256 status recorded (v2 zips are Drive-only — verbatim `sha256sum` RC=1);
+rust/README rewritten for native Fedora; gates: platform pytest **51 passed**, tsc RC=0, vite ✓ 14.27s,
+Rust parity **6 passed** (rtol 1e-6), runtime screenshot gate FAILED verbatim (no browser, NODE_RC=2).
+Still open: 3.4 owner amendment binding `patch_store_v2.sha256_prefix` (candidates + D-WP6-1 in
+`.scratch/workflow_2026-11-27/entries/WP-6-decisions.md`), 5.1 owner bundle re-download (H-WP6-3),
+1.x/2.x owner uploads (weather/STL/labels), 7.3 browser install (H-WP6-2). Evidence:
+`reports/data_gaps/canonical_mirror_v2_2026-11-29.md`.
 
 **`farm-subset-anomaly-probe`** — ACTIVE, 15/20 (WP-3 2026-11-28, commits `c56c394`+`5c57153`). Harness done and
 smoke-passed end-to-end: subset extraction rebuilt (date-epoch bug fixed — stats.zarr `time` is days since

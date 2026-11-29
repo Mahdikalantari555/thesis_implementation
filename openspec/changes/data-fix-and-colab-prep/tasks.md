@@ -9,9 +9,12 @@
       and inside `google_drive/thesis_data_full_v2.zip`.
 - [x] 0.3 Confirm absentees: `weather_daily.parquet`, `stl_features.parquet`,
       `patch_sigma.npz`, any `ground_labels*` (verified by find across both roots).
-- [ ] 0.4 Record bundle sha256 manifests for `thesis_data_full_v2.zip` and
-      `patch_full_v2_eval_bundle*.zip` in `reports/` (command:
-      `sha256sum google_drive/*.zip`); compare against owner's recorded values.
+- [x] 0.4 Bundle sha256 manifest recorded 2026-11-29 (WP-6, commit 68607ae) in
+      `reports/data_gaps/canonical_mirror_v2_2026-11-29.md` §0.4: local
+      `sha256sum google_drive/*.zip` fails verbatim (no zip on this machine —
+      Drive artifacts per todo.md:418); owner-recorded hashes transcribed from
+      `docs/colab_handover_checklist.md:13-19`. Byte comparison pending owner
+      re-download (H-WP6-3).
 
 ## 1. Data fix — weather (owner-gated)
 
@@ -41,65 +44,103 @@
 
 ## 3. Data fix — patch store sidecar
 
-- [ ] 3.1 Verify a script exists to compute `patch_sigma.npz` from
-      `patches.zarr` (search `scripts/` for `patch_sigma` / `build_patch_norm`).
-- [ ] 3.2 If present: run in smoke mode on 3 fields; full run on Colab T4 if
-      > 15 min; mirror sidecar to `Data/Processed/patch_runs/v3/patch_sigma.npz`.
-- [ ] 3.3 If absent: open a follow-up change (do not invent the formula here);
-      keep `hierarchical_patch` block labelled `BLOCKED` with reason
-      "v2 patch store + norm sidecar unbound".
-- [ ] 3.4 Update `benchmark_config.yaml` `patch_store_v2` record with the
-      sidecar sha256 prefix once produced (amendment).
+- [x] 3.1 Producer script EXISTS: `scripts/calibrate_patch_sigma.py`
+      ("The missing producer of `patch_sigma.npz`", docstring) + norm producer
+      `scripts/build_patch_norm.py`. No follow-up change opened (WP-6).
+- [x] 3.2 Sidecar already produced (Colab cuda full run; run_manifest:
+      `data_source=data/patch_runs/v3/patches.zarr`, smoke=false,
+      n_field_cycles=2105, git bdcf3eba) — six
+      `checkpoints/patch/patch_full_v2_ep10/*_seed{13,42,2026}/patch_sigma.npz`
+      verified 2026-11-29 (norm content 493f0395… == store-side norm, protocol
+      patch_inputs_v2, n_dev_cycles 340, model_sha256 == sha256(last.pt) each).
+      Seed-42-CNN mirror written to
+      `Data/Processed/patch_runs/v3/patch_sigma.npz` +
+      `patch_sigma.provenance.json` (sha 92f57eab…; commit 68607ae). The
+      task's "smoke on 3 fields" step is superseded by the existing full run.
+- [x] 3.3 N/A — script present (3.1); `hierarchical_patch` stays BLOCKED via
+      the unbound config record (see 3.4), not via a missing script.
+- [ ] 3.4 Owner amendment: set `benchmark_config.yaml`
+      `artifacts.patch_store_v2.sha256_prefix` (candidates: `00a58a3b…`
+      .manifest.jsonl sha, or `b3b20224…` tree-aggregate over 12900 files —
+      see WP-6-decisions D-WP6-1) + `amendments:` entry with approved_by.
+      Flips 30 patch cells Deferred→Pending in the committed matrix.
 
-## 4. Canonical mirror of v2 artifacts (owner executes; agent verifies)
+## 4. Canonical mirror of v2 artifacts (WP-6 executed 2026-11-29; commit 68607ae)
 
-- [ ] 4.1 Mirror (copy, not move) `cycles_490_v2.parquet`, `splits_locked_v2.json`,
+- [x] 4.1 Mirrored additively (`cp -p`) `cycles_490_v2.parquet`,
+      `cycles_490_v2.provenance.json`, `splits_locked_v2.json`,
       `holdout_manifest_v2.json`, `norm_stats_full_v2.json` from
       `thesis_implementation/data/processed/` to `Data/Processed/`.
-- [ ] 4.2 Mirror `patches.zarr` (v3) from `thesis_implementation/data/patch_runs/v3/`
-      to `Data/Processed/patch_runs/v3/` (293 MB bundle; prefer extracting from
-      the existing zip rather than re-copying if disk is tight).
-- [ ] 4.3 Verify sha256 of every mirrored file matches the source; record in
-      `reports/`. Do not alter frozen files.
+- [x] 4.2 `Data/Processed/patch_runs/v3/patches.zarr` verified byte-identical
+      to `thesis_implementation/data/patch_runs/v3/patches.zarr`
+      (12900/12900 per-file sha256, zero mismatch/orphan).
+- [x] 4.3 All mirrored files sha256-verified source==dest; recorded in
+      `reports/data_gaps/canonical_mirror_v2_2026-11-29.md`. Frozen content
+      hashes match the proposal (splits manifest 30ecbe10…, holdout d501bf81…,
+      cycles_parquet 99a5253f…). No frozen file altered.
+      (Section originally "owner executes; agent verifies" — the workflow
+      orchestrator authorized agent execution of the additive copy;
+      discrepancy recorded here per contract.)
 
 ## 5. Colab prep
 
-- [ ] 5.1 Validate bundle contents (`unzip -l` or Python zipfile) and record
-      extraction order in `docs/` or the Colab notebook cell 0.
-- [ ] 5.2 Confirm `colab/` (currently empty locally) receives the notebook
-      variant that reads from the mirrored canonical paths; no code change to
-      the matrix generator.
-- [ ] 5.3 Keep `hierarchical_patch` block `BLOCKED` until task 3.2/3.3 resolves.
+- [ ] 5.1 Bundle-content validation impossible locally (no v2 zip on this
+      machine; WP-6 verified by find 2026-11-29). Extraction order documented
+      and verified present in the generated notebook cell
+      (`make_colab_notebook.py:107-116`) and `docs/colab_handover_checklist.md`
+      §0/§2. Owner re-download + sha256 + namelist check closes this (H-WP6-3).
+- [x] 5.2 Colab notebook variant confirmed at
+      `notebooks/benchmarks/architecture_comparison_benchmark.ipynb`
+      (generated by `make_colab_notebook.py`, regenerated 2026-11-28 by WP-5);
+      reads the bundle-extracted tree (`/content/.../data/...`) which now
+      matches the canonical `Data/Processed/` layout hash-for-hash. No `colab/`
+      dir exists locally (absent, by design). No matrix-generator change made.
+- [x] 5.3 `hierarchical_patch` kept BLOCKED: `patch_store_v2.sha256_prefix`
+      null → `ArtifactBinding.bound == False` (`benchmarking/config.py:166`) →
+      30 cells Deferred `patch-v2-unbound` (`benchmarking/matrix.py:282`).
 
-## 6. WSL skill & tolerance alignment
+## 6. WSL skill & tolerance alignment — reinterpreted for native Fedora (this machine; no WSL exists; AGENTS §13)
 
-- [ ] 6.1 Fast-forward WSL clone: `git pull --ff-only` (merge-base `becb6f7b`,
-      15 commits behind; no unique WSL commits).
-- [ ] 6.2 Build Rust port in WSL geospatial env:
-      `PYO3_PYTHON=.../geospatial/bin/python cargo build` (~30 s), then
-      `maturin develop`.
-- [ ] 6.3 Run parity gates in WSL: `pytest tests/parity/test_backends_parity.py`
-      (expect 2 passed) + `pytest tests/unit/test_backends.py` (expect 4 passed).
-- [ ] 6.4 Update `rust/README.md` with the build command + Windows-no-toolchain
-      limitation + the geospatial env path.
-- [ ] 6.5 Align `openspec/specs/optional-rust-acceleration/spec.md` tolerance
-      text from `1e-9` to `1e-6` (matching `tests/parity/test_backends_parity.py`);
-      record the decision in the change (D6). Do not change the test file.
-- [ ] 6.6 (Optional) Note in `AGENTS.md` env section that Rust builds run in WSL.
+- [x] 6.1 N/A on Fedora — no WSL clone exists; the working clone is this repo,
+      current at HEAD (1c68290 → 2026-11-29 commits). No ff-only pull needed.
+- [x] 6.2 Reinterpreted native: `cargo build --release --manifest-path
+      rust/Cargo.toml` → `Finished release profile [optimized] in 17.34s`
+      (maturin 1.16.0 installed into geo; build+install via `maturin develop
+      --release` needs `CONDA_PREFIX=/home/mahdi/micromamba/envs/geo` — first
+      attempt without it failed verbatim, recorded in WP-6 report).
+- [x] 6.3 Reinterpreted native parity: `pytest
+      tests/parity/test_backends_parity.py tests/unit/test_backends.py -v` →
+      **6 passed, 2 warnings in 11.24s** (rtol=1e-6);
+      `get_backend("rust")` → `RustBackend` (no silent fallback).
+- [x] 6.4 `rust/README.md` rewritten for native Fedora (geo env + maturin;
+      WSL/Windows recipes marked superseded; parity command updated to the
+      2-file geo-env form). Commit b26ab2b.
+- [x] 6.5 Tolerance already aligned: commit a1d09ed (2026-11-24) changed the
+      spec from 1e-9 to 1e-6 (`openspec/specs/optional-rust-acceleration/spec.md:70`);
+      test asserts rtol=1e-6 (`tests/parity/test_backends_parity.py:54-82`).
+      Test file untouched; decision D6 holds.
+- [x] 6.6 Confirmed current, no edit: top-level `AGENTS.md` §13 (lines 310-313)
+      records native Fedora Rust; impl `AGENTS.md:116` carries the matching
+      no-WSL note.
 
-## 7. Verification gates (run, not assumed)
+## 7. Verification gates (run, not assumed — WP-6, 2026-11-29)
 
-- [ ] 7.1 `pytest tests/unit/test_platform_data_contract.py tests/unit/test_platform_bilingual.py -q`
-      (conda `geo`: `D:/Dev/Miniforge3/envs/geo/python.exe -X utf8`) — expect pass.
-- [ ] 7.2 `platform`: `node node_modules/typescript/bin/tsc --noEmit` then
-      `TMP/TEMP -> platform/.tmpbuild node node_modules/vite/bin/vite.js build`.
-- [ ] 7.3 Runtime gate: start `scripts/serve_tiles.py --port 8765`, then
-      `node scripts/capture_platform_screenshots.mjs --out reports/screenshots/audit --locale en`
-      (+ `--no-tile-server` degradation run if degradation paths touched).
-      Zero console/page errors.
-- [ ] 7.4 If tile-server code touched: `python scripts/test_tile_concurrency.py`
-      (12-thread burst).
-- [ ] 7.5 Rust parity (WSL): as in 6.3.
+- [x] 7.1 `geo` pytest `tests/unit/test_platform_data_contract.py
+      tests/unit/test_platform_bilingual.py -q` → **51 passed in 99.78s**.
+- [x] 7.2 `bun install` (node_modules was absent, exit 0) →
+      `node node_modules/typescript/bin/tsc --noEmit` RC=0 →
+      `TMPDIR=platform/.tmpbuild node node_modules/vite/bin/vite.js build` →
+      ✓ built in 14.27s (dist/index.html 35,977.62 kB), RC=0.
+- [ ] 7.3 FAILED VERBATIM 2026-11-29 (no browser installed): server started OK
+      (`serve_tiles.py --port 8765`, 607 scenes), then `node
+      scripts/capture_platform_screenshots.mjs --out reports/screenshots/audit
+      --locale en` → `[capture] no Chrome/Chromium binary found.` /
+      `pass --executable /path/to/chrome (or set CHROME_PATH).` (NODE_RC=2).
+      Cannot pass until a browser is installed (H-WP6-2). Not faked, not skipped.
+- [x] 7.4 Not triggered — no tile-server code touched (server only launched
+      for the 7.3 gate attempt).
+- [x] 7.5 Native Rust parity (see 6.3): **6 passed** (2 parity + 4 unit),
+      11.24s, rtol=1e-6.
 
 ## Deferred register (unmet, with reason)
 
@@ -110,8 +151,11 @@
   (`weather_daily_v2.zip`); blocks `weather_inputs` cells until 1.1–1.3 done.
 - **D-3 stl_features.parquet** — reason: optional, unproduced by default;
   blocks nothing; reported as `absent`.
-- **D-4 patch_sigma.npz** — reason: generator availability unverified (task 3.1);
-  blocks `hierarchical_patch` patch-level cells until 3.2 done.
-- **D-5 canonical mirror of v2 artifacts** — reason: large copy (patches.zarr
-  ~293 MB) is an owner/execution step; agent verifies only (task 4).
+- **D-4 patch_sigma.npz** — UPDATED 2026-11-29: sidecars exist (six,
+  checkpoint-bound, verified) and a canonical mirror is written; the block on
+  `hierarchical_patch` is now solely the owner amendment to
+  `patch_store_v2.sha256_prefix` (task 3.4). Registers updated (commit 68607ae).
+- **D-5 canonical mirror of v2 artifacts** — RESOLVED 2026-11-29 (WP-6,
+  commit 68607ae): 5 files mirrored + sha-verified; patches.zarr parity
+  12900/12900; register status Resolved.
 - **D-6 inspector hardening** — reason: out of scope; recorded as risk (D7).
