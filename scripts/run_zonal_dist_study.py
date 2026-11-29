@@ -32,8 +32,15 @@ Smoke (tiny, any machine with the store)::
 
 Full study::
 
-    python scripts/run_zonal_dist_study.py --presets level,lower,spread,dist \
+    python scripts/run_zonal_dist_study.py --presets level,lower,dist \
         --out reports/dev/r05_20261116
+
+The ``spread`` preset (pure std/iqr channels) is NOT buildable here: it has no
+NDVI channel, and cycle admission must follow the canonical >=3 observed-NDVI-bins
+rule (pinned by ``test_bin_cycle_requires_ndvi_first``). A fallback that admitted
+spread cycles on the first channel existed between 74732dd and its revert; the
+spread entries in ``reports/dev/r05_20261118`` were built on that divergent cycle
+population and must not be compared with the NDVI-admitted arms.
 """
 
 from __future__ import annotations
@@ -61,8 +68,9 @@ PERSISTENCE_K = 2
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--presets", default="level,lower,spread,dist",
-                   help="comma-separated R0.5 presets (level,lower,spread,dist)")
+    p.add_argument("--presets", default="level,lower,dist",
+                   help="comma-separated R0.5 presets (level,lower,dist; spread is "
+                        "not buildable — no ndvi channel for the canonical admission rule)")
     p.add_argument("--out", type=Path, default=None,
                    help="run directory (default: reports/dev/r05_<date>)")
     p.add_argument("--reference-manifest", default=None,

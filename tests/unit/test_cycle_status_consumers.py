@@ -117,10 +117,15 @@ def test_temporal_units_seasonal_excludes_unresolved_intervals(tmp_path):
     values = np.zeros((len(dates), 2), dtype=float)
     observed = np.ones_like(values, dtype=bool)
     delta_t = np.ones(len(dates), dtype=float)
-    units = _temporal_units(values, observed, dates, delta_t, cfg, store_root=tmp_path)
+    units, n_excluded_min_obs = _temporal_units(
+        values, observed, dates, delta_t, cfg, store_root=tmp_path
+    )
     # Only the two normal cycles survive; the overlong and short intervals are
     # excluded from training selection but remain in the logged evidence.
     assert len(units) == 2
+    # The overlong/short drops happen at the cycle-status level, so the
+    # min_obs window-exclusion count (0A.4) must not absorb them here.
+    assert n_excluded_min_obs == 0
     covered = {d for u in units for d in u[0]}
     assert "2018-09-01" not in covered and "2019-12-01" not in covered
     assert "2019-03-01" not in covered and "2019-05-01" not in covered

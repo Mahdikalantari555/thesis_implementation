@@ -148,11 +148,87 @@ def append_dev_log(row: dict, *, path: Path = DEV_LOG_PATH) -> None:
         raise ValueError(f"dev_log row has unknown columns: {extra}")
     path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()
+    if not is_new:
+        # Fail closed on schema drift: appending current-schema rows under a
+        # stale header silently misaligns every later column (this corrupted
+        # reports/dev_log.csv when the patch-arms columns were added). The
+        # file must be migrated to the current schema before appending.
+        with path.open(newline="", encoding="utf-8") as f:
+            existing_header = next(csv.reader(f), [])
+        if existing_header != list(DEV_LOG_COLUMNS):
+            raise RuntimeError(
+                f"dev_log {path} header {existing_header} does not match the "
+                f"current schema {list(DEV_LOG_COLUMNS)} — appending would "
+                "silently misalign columns; run "
+                "ssl_anomaly.monitor.protocol.migrate_dev_log() first"
+            )
     with path.open("a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(DEV_LOG_COLUMNS))
         if is_new:
             w.writeheader()
         w.writerow({c: row[c] for c in DEV_LOG_COLUMNS})
+
+
+def migrate_dev_log(*, path: Path = DEV_LOG_PATH) -> dict[str, int]:
+    """Realign an existing dev_log.csv to the current ``DEV_LOG_COLUMNS`` schema.
+
+    The patch-arms schema change extended the columns while the on-disk file
+    kept the pre-patch header, and rows appended afterwards were written in
+    the new field order under that stale header (their ``patch_run`` landed
+    in the ``notes`` column). This restores each row to the field order it
+    was written with, pads columns a row predates with ``""`` (absent —
+    never imputed) and rewrites the header. It refuses to guess on any
+    header or row width it cannot attribute, and is a no-op when the file
+    already matches the current schema.
+    """
+    if not path.exists():
+        return {"status": "missing", "rows": 0, "current_order": 0, "legacy_order": 0}
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    if not rows:
+        raise RuntimeError(f"dev_log {path} is empty — cannot verify its schema")
+    header, body = rows[0], rows[1:]
+    columns = list(DEV_LOG_COLUMNS)
+    if header == columns:
+        return {"status": "current", "rows": len(body), "current_order": 0, "legacy_order": 0}
+    # The only documented legacy layout: the current schema minus the three
+    # patch-arms columns, with ``notes`` as the last column.
+    legacy_columns = [
+        c for c in columns if c not in ("patch_run", "patch_sigma_sha256", "shapes")
+    ]
+    if header != legacy_columns:
+        raise RuntimeError(
+            f"dev_log {path} header {header} matches neither the current schema "
+            f"{columns} nor the documented legacy schema {legacy_columns}; "
+            "refusing to guess"
+        )
+    out: list[list[str]] = [columns]
+    n_current = n_legacy = 0
+    for r in body:
+        if len(r) == len(columns):
+            # Written after the schema change: already in current field order.
+            out.append(r)
+            n_current += 1
+        elif len(r) == len(legacy_columns):
+            old = dict(zip(legacy_columns, r))
+            out.append([old.get(c, "") for c in columns])
+            n_legacy += 1
+        else:
+            raise RuntimeError(
+                f"dev_log {path} row {len(out)} has {len(r)} fields; expected "
+                f"{len(legacy_columns)} (legacy) or {len(columns)} (current) — "
+                "refusing to guess"
+            )
+    tmp = path.with_name(path.name + ".migrating")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(out)
+    tmp.replace(path)
+    return {
+        "status": "migrated",
+        "rows": len(body),
+        "current_order": n_current,
+        "legacy_order": n_legacy,
+    }
 
 
 def read_dev_log(*, path: Path = DEV_LOG_PATH) -> list[dict]:

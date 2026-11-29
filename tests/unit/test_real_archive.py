@@ -65,9 +65,23 @@ class TestRealArchiveLoader:
             "weak_proxy_top20pct_mean_cwsi_not_validated_stress",
             "real_cwsi_et_zonal_top20pct",
         )
-        # No cwsi_et borrowed from fields.zarr
-        assert np.all(np.isnan(arch["eta_deficit"]))
-        assert np.all(np.isnan(arch["cwsi"]))
+        # No cwsi_et borrowed from fields.zarr: absent means NaN everywhere;
+        # values may be filled ONLY when provenance declares the METRIC zonal
+        # source (design decision 3 of rerun-rq-suite-on-real-490). Until the
+        # METRIC zonal stats existed locally these arrays were all-NaN; the
+        # data/interim/metric_zonal_stats_cache.parquet built from
+        # Data/Metric/products/interpolation (490-field mask, CWSI in [0,1])
+        # now satisfies the declared source, so the filled state is asserted.
+        if prov["eta_deficit_source"] == "absent":
+            assert np.all(np.isnan(arch["eta_deficit"]))
+        else:
+            assert prov["eta_deficit_source"] == "metric_zonal_eta_daily"
+            assert np.isfinite(arch["eta_deficit"]).any()
+        if prov["cwsi_source"] == "absent":
+            assert np.all(np.isnan(arch["cwsi"]))
+        else:
+            assert prov["cwsi_source"] == "metric_zonal_cwsi_et"
+            assert np.isfinite(arch["cwsi"]).any()
 
 class TestMissingArchive:
     def test_missing_files_fails_closed(self, tmp_path):

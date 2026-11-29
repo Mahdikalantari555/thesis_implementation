@@ -192,17 +192,19 @@ def bin_cycle(
                 x[int(b), ci] = float(np.nanmedian(vals[finite]))
                 m[int(b), ci] = True
 
-    # Admission rule (>=3 bins observed) mirrors the canonical cycle builder:
-    # on the ndvi channel when the preset builds one (level/lower/dist), on
-    # the first channel otherwise (spread presets carry pure std/iqr channels
-    # by design — no index is built from them; bin coverage semantics are the
-    # same, a bin is observed iff the underlying acquisitions exist).
-    ndvi_idx = next((i for i, name in enumerate(channel_order)
-                     if name.startswith("ndvi")), None)
-    cov_idx = ndvi_idx if ndvi_idx is not None else (0 if channel_order else None)
-    if cov_idx is None:
-        raise ValueError("channel_order is empty — nothing to admit a cycle on")
-    if int(m[:, cov_idx].sum()) < 3:
+    # Admission rule (>=3 bins observed on NDVI) mirrors the canonical cycle
+    # builder and is pinned by test_bin_cycle_requires_ndvi_first: a channel
+    # order without a leading ndvi channel cannot be admitted on some other
+    # channel silently — spread presets (pure std/iqr, no index) must go
+    # through an explicit contract change, never a fallback.
+    ndvi_idx = 0 if channel_order and channel_order[0].startswith("ndvi") else None
+    if ndvi_idx is None:
+        raise ValueError(
+            "channel_order must start with the ndvi channel — the admission rule "
+            "(>=3 bins with observed NDVI) mirrors the canonical cycle builder, "
+            f"got channel_order={list(channel_order)!r} without an ndvi channel"
+        )
+    if int(m[:, ndvi_idx].sum()) < 3:
         return None
     return x, m
 
@@ -351,6 +353,23 @@ def build_distribution_cycles(
         harvests.append(harvest_day)
         keys.append(f"{fid}:{int(row['cycle_id'])}")
 
+    # When a reference population is given, the completeness check must fire
+    # even when every reference cycle was skipped (rows_x empty): reporting
+    # "no cycles were built" would hide WHICH reference keys the store could
+    # not serve. The distribution arm must be scored on the SAME cycles as
+    # every other arm — fix the alignment, never the check.
+    if reference_keys is not None and list(reference_keys) != list(keys):
+        ref = set(reference_keys)
+        got = set(keys)
+        missing = sorted(ref - got)[:5]
+        extra = sorted(got - ref)[:5]
+        raise RuntimeError(
+            "R0.5 cycle population differs from the reference arm "
+            f"(ref {len(ref)} cycles, got {len(got)}): missing {missing}, "
+            f"unexpected {extra}. The distribution arm must be scored on the SAME "
+            "cycles as every other arm — fix the alignment, never the check."
+        )
+
     if not rows_x:
         raise RuntimeError("no cycles were built — check the cycle table and store alignment")
 
@@ -367,17 +386,6 @@ def build_distribution_cycles(
         "stats_used": used_stats,
     }
 
-    if reference_keys is not None and list(reference_keys) != list(keys):
-        ref = set(reference_keys)
-        got = set(keys)
-        missing = sorted(ref - got)[:5]
-        extra = sorted(got - ref)[:5]
-        raise RuntimeError(
-            "R0.5 cycle population differs from the reference arm "
-            f"(ref {len(ref)} cycles, got {len(got)}): missing {missing}, "
-            f"unexpected {extra}. The distribution arm must be scored on the SAME "
-            "cycles as every other arm — fix the alignment, never the check."
-        )
     return out
 
 
