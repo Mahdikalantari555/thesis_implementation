@@ -1,11 +1,12 @@
 {
-  "status": "Deferred",
-  "checked_at": "2026-11-24T07:30:41.358608+00:00",
-  "git_sha": "1f808387310d05829d39a6cb5b1d0d24b8a4f129",
+  "status": "Resolved",
+  "checked_at": "2026-11-29T08:20:00+00:00",
+  "git_sha": "1c68290",
   "change": "data-fix-and-colab-prep",
   "artifact": "canonical mirror of v2 artifacts (cycles/splits/holdout/norm/patches.zarr)",
   "config_key": "artifacts.* (cycles_490_v2, splits_locked_v2, holdout_manifest_v2, norm_stats_full_v2, patch_store_v2)",
-  "reason": "Large copy (~293 MB patches.zarr) is an owner/execution step; agent verifies only. cycles_490_v2.parquet present in impl but absent from bundle.",
-  "owner_action": "Mirror (copy, not move) v2 artifacts into Data/Processed/; verify sha256; do not alter frozen files.",
-  "impact": "Canonical Data/Processed not self-contained until mirrored."
+  "resolution": "WP-6 agent 2026-11-29: 5 files (cycles_490_v2.parquet, cycles_490_v2.provenance.json, splits_locked_v2.json, holdout_manifest_v2.json, norm_stats_full_v2.json) copied additively (cp -p) from thesis_implementation/data/processed/ to Data/Processed/ and sha256-verified; patches.zarr canonical copy verified byte-identical to impl (12900/12900 files). Evidence: reports/data_gaps/canonical_mirror_v2_2026-11-29.md",
+  "frozen_integrity": "splits manifest_sha256 30ecbe10…, holdout d501bf81…, cycles_parquet 99a5253f… all match the proposal's recorded values; frozen files untouched (cp -p, no edits)",
+  "note": "Tasks.md section 4 was labelled 'owner executes; agent verifies'; the workflow orchestrator authorized agent execution (additive copy + provenance + verification only). Original reason ('large copy is an owner step') subsumed — the 293 MB store had already been mirrored 2026-11-24; only the small files were missing.",
+  "supersedes_checked_at": "2026-11-24T07:30:41.358608+00:00"
 }
