@@ -14,47 +14,47 @@ interface (`ssl_anomaly.backends.get_backend("rust")`):
 
 ## Prerequisites
 
-- Python `>=3.11,<3.13` with project virtualenv (`.venv`) activated
-- Rust toolchain (`rustc` + `cargo`, edition 2021)
-- `maturin >= 1.5` (`uv pip install maturin`)
+- Python `>=3.11,<3.13` in the `geo` micromamba env
+  (`/home/mahdi/micromamba/envs/geo/bin/python`, 3.11.18)
+- Rust toolchain (`rustc` + `cargo`, edition 2021) at `~/.cargo/bin`
+- `maturin >= 1.5` (not preinstalled — `python -m pip install maturin` once)
 
-## Build & Install (WSL / Linux — geospatial conda env)
+## Build & Install (native Fedora Linux — this machine)
 
-Windows has no Rust toolchain; build on WSL using the geospatial conda env:
+There is no Windows and no WSL; the port builds natively on Fedora
+(AGENTS.md §13). Never use system Python — always the `geo` env:
 
 ```bash
-source /home/asus/miniforge3/etc/profile.d/conda.sh
-conda activate geospatial
 source ~/.cargo/env
-export PYO3_PYTHON=/home/asus/miniforge3/envs/geospatial/bin/python
-export PYTHONPATH=/home/asus/Projects/thesis/thesis_implementation/src
+export PYO3_PYTHON=/home/mahdi/micromamba/envs/geo/bin/python
+/home/mahdi/micromamba/envs/geo/bin/python -m pip install maturin   # first time only
 
 # 1. Verify standalone Rust release build
 cargo build --release --manifest-path rust/Cargo.toml
 
-# 2. Build wheel and install into active env
-maturin develop --release --manifest-path rust/Cargo.toml
+# 2. Build wheel and install into the geo env
+/home/mahdi/micromamba/envs/geo/bin/python -m maturin develop --release \
+    --manifest-path rust/Cargo.toml
 ```
 
 Expected: `Finished release profile` (~10-30s) then `Installed ssl_anomaly_rs`.
-On Windows, `ssl_anomaly_rs` is not importable and `get_backend("rust")` raises
-`NotImplementedError` (fail-open; NumPy backend is used).
+If the built module is unavailable in a given env, `get_backend("rust")`
+raises `NotImplementedError` (fail-open; NumPy backend is used, spec L0).
 
-## Build & Install (Windows PowerShell)
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-uv pip install maturin
-cargo build --release --manifest-path rust\Cargo.toml
-maturin develop --release --manifest-path rust\Cargo.toml
-```
+Historical WSL / Windows build recipes (the `geospatial` conda env, the old
+`/home/asus` Windows machine) are superseded; the last version carrying them is
+commit `a1d09ed` (2026-11-24), and AGENTS.md §13 (2026-11-26) replaced the
+WSL-era wording with native Fedora builds.
 
 ## Parity Verification
 
 `tests/parity/test_backends_parity.py` enforces numerical agreement against
-`NumpyBackend` within `rtol=1e-6` across 20 randomized seeds for both
-`robust_baseline` and `whittaker_batch`:
+`NumpyBackend` within `rtol=1e-6` (the same tolerance the
+`optional-rust-acceleration` spec requires since commit `a1d09ed`) across 20
+randomized seeds for both `robust_baseline` and `whittaker_batch`:
 
 ```bash
-pytest tests/parity -m parity
+/home/mahdi/micromamba/envs/geo/bin/python -X utf8 -m pytest \
+    tests/parity/test_backends_parity.py tests/unit/test_backends.py
+# expect 6 passed (2 parity + 4 unit)
 ```
