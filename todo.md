@@ -44,7 +44,9 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
   (after E5), regression-set cells (after E1, frozen before E5), Path B blocked
   by the negative cycle-gap verdict (item below). The stale Windows-only
   `AGENTS.md` environment/run rules were corrected on both binding files
-  2026-11-26. Next: tasks 0A/1.x/2.x (input contract, trainer, hygiene).
+  2026-11-26. Tasks 0A/1.x/2.x + 3.1 are DONE (WP-2 2026-11-28, 23/55 — see
+  "Active openspec changes" below); remaining open: 0.4 owner-gated (δ values
+  after E5, regression-set cells after E1) and unscoped groups 4.x–8.x.
 
 - ▶ **cycle-gap diagnosis (2026-11-26) — owner verdict: NOT all cycles detected** —
   Owner reviewed `timeline_seasonal.png`: R12-08 fully detected; **L02-02 two
@@ -286,10 +288,11 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
     **`splits_locked_v2.json` sha 30ecbe10** (same k-means blocks; train 2,105 / dev 340 /
     test 773 / monitoring 1,240; exclusions transferred by overlap 38→38) +
     **`holdout_manifest_v2.json` sha d501bf81** (audit green). Extraction smoke green
-    (store↔splits↔cycle bindings verified). **NEXT: owner runs the local extraction
-    handover (~overnight; estimator 83 min is optimistic — v1 scaled ≈ 12–15 h) + norm v2;
-    then agent verifies store → `thesis_data_full_v2.zip` + notebook v2 → Colab training
-    of the SAME 6-trainings protocol on the v2 store.** The v1↔v2 comparison remains a
+    (store↔splits↔cycle bindings verified). **[SUPERSEDED 2026-11-29 — do NOT run]** The
+    local v2 extraction + norm v2 handover it names is DONE (chain complete and hash-verified —
+    splits `30ecbe10`, holdout `d501bf81`, norm `493f0395`; see `.scratch/workflow_2026-11-27/HANDOVERS.md` H3),
+    and the Colab patch-training step it named was superseded by the 2026-11-23 triage (v1-era
+    patch line) + finding 25. The v1↔v2 comparison remains a
     standing thesis deliverable; candidate precision stays unvalidated (company harvest
     records remain the L4 validator).
 - ✅ **`decomposition-aware-ssl-study`** — ARCHIVED 2026-11-23 (spec `decomposition-aware-anomaly-study` merged). Isolated runner and [runbook](docs/decomposition_aware_ssl_study.md). Note: real benchmark/ablation numbers for its STL features still require the canonical polygon zonal store; smoke is not empirical evidence (applies to the capstone's B5/C-decomp reuse).
@@ -306,7 +309,7 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
   only); proxy circularity flagged — METRIC CWSI is quasi-independent evidence at
   best, L4 wording must be agreement-never-truth.
 
-## Active openspec changes (updated 2026-11-29, WP-6 entry) — derived from the change folders; full task lists live in each `tasks.md`; triage index = `openspec/changes/INDEX.md`
+## Active openspec changes (updated 2026-11-29, WP-6 entry + closing-sync count fixes) — derived from the change folders; full task lists live in each `tasks.md`; triage index = `openspec/changes/INDEX.md`; workflow closing report: `docs/workflow_closing_report_2026-11-27.md` (+ `.fa.md`)
 
 **`data-fix-and-colab-prep`** — ACTIVE, 22/33 (WP-6 2026-11-29, commits `68607ae`+`b26ab2b`). Canonical
 mirror of the v2 artifacts DONE and sha-verified (5 files additive to `Data/Processed/`; patches.zarr
@@ -334,7 +337,7 @@ onnxruntime env change (D-2). All probe claims are L2 screening only — the pil
 (raw 0.498 vs SSL 0.327) means the SSL arm may lose; verdict is reported honestly once data exists.
 
 
-**`regional-ssl-representation-evaluation`** — PROPOSED, 35/45 (WP-4 sync 2026-11-28). The capstone.
+**`regional-ssl-representation-evaluation`** — PROPOSED, 37/45 (WP-4 sync 2026-11-28; count recounted 2026-11-29 closing sync — WP-4's commit `1193b74` had already ticked 37). The capstone.
 Harness complete and verified: prereg freeze + v2 artifact bindings recorded, fail-closed
 (`reports/regional_representation/preregistration_freeze.json`; JSON manifests bound by recomputed
 self-recorded hashes, .zarr stores by tree digest); pre-registered B1–B5 INPUT ladder implemented
