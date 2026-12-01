@@ -37,12 +37,16 @@ def load_stats(stat="median", min_valid_frac=0.5):
     red = cube[:, :, b["red"]]
     nir = cube[:, :, b["nir"]]
     swir1 = cube[:, :, b["swir1"]]
+    swir2 = cube[:, :, b["swir2"]]
     lst = cube[:, :, b["lst"]]
     eps = 1e-8
     ndvi = np.clip((nir - red) / (nir + red + eps), -1.0, 1.0)
     ndmi = np.clip((nir - swir1) / (nir + swir1 + eps), -1.0, 1.0)
     savi = np.clip(1.5 * (nir - red) / (nir + red + 0.5 + eps), -1.5, 1.5)
     lst_c = lst - 273.15
+    # moisture proxies (computed from existing bands; no new data source)
+    msi = np.clip(swir1 / (nir + eps), 0.0, 5.0)
+    nmdi = np.clip((nir - (swir1 - swir2)) / (nir + swir1 - swir2 + eps), -1.0, 1.0)
 
     valid_frac = reader.valid_frac[:, keep_mask]
 
@@ -56,6 +60,8 @@ def load_stats(stat="median", min_valid_frac=0.5):
         ndmi = np.where(zmask, np.nan, ndmi)
         savi = np.where(zmask, np.nan, savi)
         lst_c = np.where(zmask, np.nan, lst_c)
+        msi = np.where(zmask, np.nan, msi)
+        nmdi = np.where(zmask, np.nan, nmdi)
 
     return {
         "fields": fields,
@@ -64,6 +70,8 @@ def load_stats(stat="median", min_valid_frac=0.5):
         "ndmi": ndmi.astype(np.float32),
         "savi": savi.astype(np.float32),
         "lst_c": lst_c.astype(np.float32),
+        "msi": msi.astype(np.float32),
+        "nmdi": nmdi.astype(np.float32),
         "valid_frac": valid_frac.astype(np.float32),
         "n_pixels": (npix if npix is not None else None),
     }

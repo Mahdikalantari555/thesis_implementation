@@ -39,6 +39,7 @@ def compute_deviations(data, cycles, phase_bin_days=30):
         feature_names: list
     """
     ndvi = data["ndvi"]; ndmi = data["ndmi"]; savi = data["savi"]; lst = data["lst_c"]
+    msi = data["msi"]; nmdi = data["nmdi"]
     F, T = ndvi.shape
     pt = build_phase_table(data, cycles)
     # attach values
@@ -49,14 +50,16 @@ def compute_deviations(data, cycles, phase_bin_days=30):
     pt["ndmi"] = [get(ndmi, r.field_idx, r.date_idx) for r in pt.itertuples(index=False)]
     pt["savi"] = [get(savi, r.field_idx, r.date_idx) for r in pt.itertuples(index=False)]
     pt["lst_c"] = [get(lst, r.field_idx, r.date_idx) for r in pt.itertuples(index=False)]
+    pt["msi"] = [get(msi, r.field_idx, r.date_idx) for r in pt.itertuples(index=False)]
+    pt["nmdi"] = [get(nmdi, r.field_idx, r.date_idx) for r in pt.itertuples(index=False)]
 
     # drop NaN cells
-    pt = pt.dropna(subset=["ndvi", "ndmi", "savi", "lst_c"]).reset_index(drop=True)
+    pt = pt.dropna(subset=["ndvi", "ndmi", "savi", "lst_c", "msi", "nmdi"]).reset_index(drop=True)
 
-    feature_cols = ["ndvi", "ndmi", "savi", "lst_c"]
+    feature_cols = ["ndvi", "ndmi", "savi", "lst_c", "msi", "nmdi"]
     # causal expanding-window: median & MAD computed only over PRIOR observations
     # (same field, same phase_bin) to avoid temporal leakage. First obs -> 0.
-    dev = np.zeros((len(pt), 4), dtype=np.float64)
+    dev = np.zeros((len(pt), len(feature_cols)), dtype=np.float64)
     pt_sorted = pt.sort_values(["field", "phase_bin", "date_idx"]).reset_index(drop=True)
     # map back to original index order
     order = pt_sorted.index.to_numpy()
@@ -106,13 +109,15 @@ def compute_deviations(data, cycles, phase_bin_days=30):
 def zscore_magnitude_features(data):
     """B0: raw features (no phase), for magnitude z-score baseline."""
     ndvi = data["ndvi"]; ndmi = data["ndmi"]; savi = data["savi"]; lst = data["lst_c"]
+    msi = data["msi"]; nmdi = data["nmdi"]
     F, T = ndvi.shape
     # flatten all valid cells
-    vals = np.stack([ndvi.ravel(), ndmi.ravel(), savi.ravel(), lst.ravel()], axis=1)
+    vals = np.stack([ndvi.ravel(), ndmi.ravel(), savi.ravel(), lst.ravel(),
+                     msi.ravel(), nmdi.ravel()], axis=1)
     mask = ~np.isnan(vals).any(axis=1)
     X = vals[mask]
     # field/date indices
     fi = np.repeat(np.arange(F), T)[mask]
     di = np.tile(np.arange(T), F)[mask]
     meta = pd.DataFrame({"field_idx": fi, "date_idx": di})
-    return X, meta, ["ndvi", "ndmi", "savi", "lst_c"]
+    return X, meta, ["ndvi", "ndmi", "savi", "lst_c", "msi", "nmdi"]

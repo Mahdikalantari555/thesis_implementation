@@ -87,6 +87,28 @@ class OCSVMDetector(BaseDetector):
         return -self.model.score_samples(X)
 
 
+class EnsembleDetector(BaseDetector):
+    name = "ensemble"
+    def __init__(self, seed=42):
+        self.seed = seed
+        self.base = [IsolationForestDetector(seed=seed), B0ZScoreDetector(), LOFDetector()]
+        self.means_ = None
+        self.stds_ = None
+    def fit(self, X):
+        for d in self.base:
+            d.fit(X)
+        S = np.column_stack([d.score(X) for d in self.base])
+        self.means_ = S.mean(axis=0)
+        sd = S.std(axis=0)
+        self.stds_ = np.where(sd < 1e-8, 1.0, sd)
+        return self
+    def score(self, X):
+        S = np.column_stack([d.score(X) for d in self.base])
+        Z = (S - self.means_) / self.stds_
+        return Z.mean(axis=1)
+
+
 def make_detectors(seed=42):
     return [IsolationForestDetector(seed=seed), B0ZScoreDetector(),
-            RobustMahalanobisDetector(seed=seed), LOFDetector(), OCSVMDetector(seed=seed)]
+            RobustMahalanobisDetector(seed=seed), LOFDetector(), OCSVMDetector(seed=seed),
+            EnsembleDetector(seed=seed)]

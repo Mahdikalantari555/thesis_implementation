@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-PKG = Path("/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad")
+PKG = Path("/home/mahdi/RS/Thesis/thesis_implementation/growth_anomaly")
 sys.path.insert(0, str(PKG))
 import numpy as np
 import pandas as pd
@@ -23,6 +23,6 @@ def test_deviation_shape():
     cycles = data.load_cycles(PKG / "working/cycles_490_v3.parquet")
     # subset small
     X, meta, names = features.compute_deviations(d, cycles.head(50))
-    assert X.shape[1] == 4
+    assert X.shape[1] == 6
     assert len(X) == len(meta)
-    assert names == ["ndvi","ndmi","savi","lst_c"]
+    assert names == ["ndvi","ndmi","savi","lst_c","msi","nmdi"]
