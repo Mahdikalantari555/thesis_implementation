@@ -51,13 +51,7 @@ def load_stats(stat="median", min_valid_frac=0.5):
     if npix is not None:
         npix = npix[:, keep_mask]
         # mask cells with 0 pixels
-        zero_mask = npix <= 0
-        for arr in (ndvi, ndmi, savi, lst_c):
-            pass
-        # apply to a combined validity: set nan where zero pixels
-        zmask = zero_mask  # (F,T)
-        ndvi = np.where(zmask[:, :, None] if ndvi.ndim == 3 else zmask, np.nan, ndvi) if False else ndvi
-        # simpler:
+        zmask = npix <= 0  # (F,T)
         ndvi = np.where(zmask, np.nan, ndvi)
         ndmi = np.where(zmask, np.nan, ndmi)
         savi = np.where(zmask, np.nan, savi)

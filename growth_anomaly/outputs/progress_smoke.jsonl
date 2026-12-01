@@ -1,8 +1,2 @@
-{"stage": "data_loaded", "t": 0.14402484893798828}
-{"stage": "features", "n": 15194}
-{"detector": "isolation_forest", "auc_pr": 0.17296794674748195, "auc_roc": 0.7173648714985914}
-{"detector": "b0_zscore", "auc_pr": 0.16994750300123113, "auc_roc": 0.7058273685140033}
-{"detector": "robust_mahalanobis", "auc_pr": 0.17344636425311388, "auc_roc": 0.7162639868986018}
-{"detector": "lof", "auc_pr": 0.14317558302444172, "auc_roc": 0.6337847831605903}
-{"detector": "ocsvm", "auc_pr": 0.23307840928710952, "auc_roc": 0.7295187536708256}
-{"stage": "done", "wall": 13.482235431671143, "report": "/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/outputs/report_smoke.json"}
+{"seed": 42, "stage": "done"}
+{"stage": "done", "wall": 90.70597743988037, "report": "/home/mahdi/RS/Thesis/thesis_implementation/growth_anomaly/outputs/report_smoke.json"}

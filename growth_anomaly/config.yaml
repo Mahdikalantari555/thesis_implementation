@@ -1,7 +1,7 @@
 seed: 42
 device: cpu
 stats_zarr: /home/mahdi/RS/Thesis/Data/Processed/satellite/stats.zarr
-cycles_parquet: /home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/working/cycles_490_v3.parquet
+cycles_parquet: /home/mahdi/RS/Thesis/thesis_implementation/growth_anomaly/working/cycles_490_v3.parquet
 min_valid_frac: 0.5
 removed_dates:
   - "2016-10-01"

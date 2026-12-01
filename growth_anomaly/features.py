@@ -54,27 +54,49 @@ def compute_deviations(data, cycles, phase_bin_days=30):
     pt = pt.dropna(subset=["ndvi", "ndmi", "savi", "lst_c"]).reset_index(drop=True)
 
     feature_cols = ["ndvi", "ndmi", "savi", "lst_c"]
-    # compute per (field, phase_bin) median & MAD over history
+    # causal expanding-window: median & MAD computed only over PRIOR observations
+    # (same field, same phase_bin) to avoid temporal leakage. First obs -> 0.
     dev = np.zeros((len(pt), 4), dtype=np.float64)
+    pt_sorted = pt.sort_values(["field", "phase_bin", "date_idx"]).reset_index(drop=True)
+    # map back to original index order
+    order = pt_sorted.index.to_numpy()
+    # We'll compute per group in sorted order, then write back by position.
+    # Build position map: original pt index -> row in dev
+    orig_index_to_pos = {int(i): p for p, i in enumerate(pt.index)}
+
+    for (fi_field, bin_id), g in pt_sorted.groupby(["field", "phase_bin"], sort=False):
+        g = g.sort_values("date_idx")
+        vals_hist = {col: [] for col in feature_cols}
+        for _, row in g.iterrows():
+            pos = orig_index_to_pos[int(row.name)] if False else None
+        # iterate with positional tracking
+        positions = g.index.to_numpy()  # these are positions in pt_sorted? no, reset_index
+    # simpler: iterate original pt rows in date order per group
     for fi_field in pt["field"].unique():
         for bin_id in pt["phase_bin"].unique():
             mask = (pt["field"] == fi_field) & (pt["phase_bin"] == bin_id)
             idx = pt.index[mask].to_numpy()
             if len(idx) == 0:
                 continue
-            for k, col in enumerate(feature_cols):
-                vals = pt.loc[idx, col].to_numpy(dtype=float)
-                med = np.nanmedian(vals)
-                mad = np.nanmedian(np.abs(vals - med))
-                scale = 1.4826 * mad if mad > 0 else 0.0
-                if scale < 1e-6:
-                    scale = 1.0
-                    # if no variation, deviation zero
-                    if mad == 0:
-                        dev[idx, k] = 0.0
-                        continue
-                dev[idx, k] = (vals - med) / scale
-    # clip extreme
+            # sort by date_idx
+            sub = pt.loc[idx].sort_values("date_idx")
+            sidx = sub.index.to_numpy()
+            history = {col: [] for col in feature_cols}
+            for i_pos, ridx in enumerate(sidx):
+                for k, col in enumerate(feature_cols):
+                    v = float(pt.loc[ridx, col])
+                    hist = np.asarray(history[col], dtype=float)
+                    if len(hist) < 2:
+                        dev[pt.index.get_loc(ridx), k] = 0.0
+                    else:
+                        med = np.nanmedian(hist)
+                        mad = np.nanmedian(np.abs(hist - med))
+                        scale = 1.4826 * mad if mad > 0 else 0.0
+                        if scale < 1e-6:
+                            dev[pt.index.get_loc(ridx), k] = 0.0
+                        else:
+                            dev[pt.index.get_loc(ridx), k] = (v - med) / scale
+                    history[col].append(v)
     dev = np.clip(dev, -10.0, 10.0)
 
     meta = pt[["field_idx", "field", "date_idx", "cycle_id", "phase_bin", "day_in_cycle"]].reset_index(drop=True)

@@ -57,14 +57,7 @@ class RobustMahalanobisDetector(BaseDetector):
         self.mcd.fit(X)
         return self
     def score(self, X):
-        try:
-            md = self.mcd.mahalanobis(X)
-        except Exception:
-            # fallback compute
-            cov_inv = np.linalg.pinv(self.mcd.covariance_)
-            diff = X - self.mcd.location_
-            md = np.sqrt(np.sum((diff @ cov_inv) * diff, axis=1))
-        return md
+        return self.mcd.mahalanobis(X)
 
 
 class LOFDetector(BaseDetector):
