@@ -1,0 +1,23 @@
+{
+  "excluded_position": 112,
+  "excluded_time_value": 1281,
+  "excluded_date": "2016-10-01",
+  "n_cells_total": 263620,
+  "n_cells_invalid_vf_lt_0.5": 1769,
+  "n_cells_invalid_n_pixels_0": 1042,
+  "n_cells_invalid_either": 1769,
+  "at_excluded_date_vf_lt_0.5_of_490": 489,
+  "n_pixels_zero_at_excluded_date": 476,
+  "sm_reg_finite_share": 1.0,
+  "sm_reg_scope": "regional ERA5 point_01 (single ROI corner), daily mean of sm_7_28cm; NOT per-field \u2014 corroboration demo only",
+  "finite_share_ndvi": 0.9951354843613422,
+  "finite_share_savi": 0.9951354843613422,
+  "finite_share_ndmi": 0.9951354843613422,
+  "finite_share_lst_c": 0.9951354843613422,
+  "finite_share_swir1": 0.9951354843613422,
+  "v2_reference": {
+    "path": "/home/mahdi/RS/Thesis/Data/Processed/cycles_490_v2.parquet",
+    "n_cycles": 4458,
+    "detector": "fused veg_drop=0.2 ctx_days=120 (FusionParams default)"
+  }
+}

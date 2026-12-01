@@ -1,0 +1,269 @@
+{
+  "artifact": "/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/working/cycles_490_v3.parquet",
+  "created": "2026-11-30 00:08:09",
+  "wall_seconds": 1.4,
+  "round": 2,
+  "detector_family": "C",
+  "config": {
+    "family": "C",
+    "trough_series": "ndvi",
+    "prom_min": 0.15,
+    "rise_min": 0.3,
+    "lvl_deep": 0.2,
+    "rd_min": 0.08,
+    "min_sep": 150,
+    "window_max": 730,
+    "amp_min": 0.0,
+    "end_guard": 150,
+    "name": "C32_lvl20_rd08_eg150"
+  },
+  "param_hash_sha256_16": "06ef6a2e5e99433c",
+  "git_sha_thesis_implementation": "ea2fae67bf7e4a72697ff4c35f2367de7df26bc1",
+  "git_sha_v2_provenance": "cfa57d86d9c27d1bc62b8c378a6e6dcbce8477d3",
+  "round2_visual_defect_verdicts": {
+    "D2_f203_second_season": true,
+    "D4_f257_gap_2020": true,
+    "D5_f334_2025_floor": true,
+    "D6_f412_floor_start": true,
+    "D3_f255_no_bare_stub": true
+  },
+  "winner_selection": {
+    "override": "C32_lvl20_rd08_eg150",
+    "reason": "pre-declared drift tiebreak ranked C31_lvl16_rd08_eg150 first; C32_lvl20_rd08_eg150 shipped because it preserves the human-validated field-60 boundary at day 4179 (2024-09-07) that lvl_deep=0.16 drops, with identical label (5/5) and defect (5/5) scores",
+    "rule_ranked_first": "C31_lvl16_rd08_eg150"
+  },
+  "human_labels_verbatim": [
+    {
+      "field": 60,
+      "expected": "\u062f\u0631 \u06f2\u06f0\u06f2\u06f4 \u062f\u0648 \u0686\u0631\u062e\u0647 \u0628\u0647 \u06cc\u06a9 \u0686\u0631\u062e\u0647 \u0627\u062f\u063a\u0627\u0645 \u0634\u062f\u0647 \u0648 \u0628\u0627\u06cc\u062f \u062f\u0648 \u0686\u0631\u062e\u0647\u0654 \u062c\u062f\u0627 \u0634\u0648\u062f\u061b \u0627\u0646\u062a\u0647\u0627\u06cc \u0622\u0631\u0634\u06cc\u0648 \u0647\u0645 \u062d\u062f\u0627\u0642\u0644 \u06cc\u06a9 \u0686\u0631\u062e\u0647\u0654 \u0645\u0634\u062e\u0635 \u062f\u06cc\u06af\u0631 \u062f\u0627\u0631\u062f \u06a9\u0647 \u062c\u062f\u0627 \u0646\u0634\u062f\u0647\u061b \u0628\u0627\u0632\u0647\u0654 \u06f2\u06f0\u06f1\u06f8\u2013\u06f2\u06f0\u06f2\u06f0 \u0628\u0627 \u062f\u0648\u0631\u0647\u0654 \u0627\u0633\u062a\u0631\u0627\u062d\u062a \u062f\u0631\u0633\u062a \u0627\u0633\u062a \u0648 \u0646\u0628\u0627\u06cc\u062f \u0628\u0634\u06a9\u0646\u062f",
+      "minSeparations": 3,
+      "keepCorrect": false
+    },
+    {
+      "field": 257,
+      "expected": "\u0627\u0632 \u06f2\u06f0\u06f2\u06f0 \u062a\u0627 \u06f2\u06f0\u06f2\u06f5 \u0633\u0647 \u0686\u0631\u062e\u0647\u0654 \u0648\u0627\u0636\u062d \u0628\u0647 \u06cc\u06a9 \u0686\u0631\u062e\u0647 \u0627\u062f\u063a\u0627\u0645 \u0634\u062f\u0647 \u0648 \u0628\u0627\u06cc\u062f \u0633\u0647 \u0686\u0631\u062e\u0647\u0654 \u062c\u062f\u0627 \u0634\u0648\u062f",
+      "minSeparations": 3,
+      "keepCorrect": false
+    },
+    {
+      "field": 177,
+      "expected": "\u0627\u0633\u062a\u062e\u0631\u0627\u062c \u0641\u0639\u0644\u06cc \u0627\u06cc\u0646 \u0645\u0632\u0631\u0639\u0647 \u062f\u0631\u0633\u062a \u0627\u0633\u062a \u0648 \u0646\u0628\u0627\u06cc\u062f \u0628\u06cc\u0634\u200c\u062a\u0642\u0633\u06cc\u0645 \u0634\u0648\u062f\u061b \u0642\u0644\u0647\u0654 \u06a9\u0648\u0686\u06a9 NDVI \u062f\u0631 \u06f2\u06f0\u06f2\u06f0 \u0627\u062d\u062a\u0645\u0627\u0644\u0627\u064b \u0639\u0644\u0641 \u0628\u0648\u062f\u0647 \u0648 \u0646\u0628\u0627\u06cc\u062f \u0686\u0631\u062e\u0647 \u0634\u0648\u062f\u061b \u067e\u0631\u0686\u0645 censored \u0686\u0631\u062e\u0647\u0654 \u06a9\u0627\u0645\u0644\u0650 \u06cc\u06a9\u06cc\u200c\u0645\u0627\u0646\u062f\u0647\u200c\u0628\u0647\u200c\u0622\u062e\u0631 \u0647\u0645 \u0628\u0631\u0631\u0633\u06cc \u0634\u0648\u062f",
+      "minSeparations": 0,
+      "keepCorrect": true
+    },
+    {
+      "field": 32,
+      "expected": "\u0686\u0631\u062e\u0647\u0654 8 \u0628\u0627 \u067e\u0646\u062c\u0631\u0647\u0654 ~\u06f6\u06f2\u06f7 \u0631\u0648\u0632 \u062f\u0648 \u0641\u0635\u0644 \u06a9\u0627\u0645\u0644 \u0631\u0634\u062f \u0631\u0627 \u06cc\u06a9 \u0686\u0631\u062e\u0647 \u06af\u0631\u0641\u062a\u0647 \u2014 \u062d\u062f\u0627\u0642\u0644 \u062f\u0648 \u0686\u0631\u062e\u0647 \u0628\u0627 \u0645\u0631\u0632 \u0628\u0631\u062f\u0627\u0634\u062a \u062c\u062f\u0627 \u0634\u0648\u062f",
+      "minSeparations": 2,
+      "keepCorrect": false
+    },
+    {
+      "field": 399,
+      "expected": "\u0686\u0631\u062e\u0647\u0654 7 \u0628\u0627 \u067e\u0646\u062c\u0631\u0647\u0654 ~\u06f1\u06f0\u06f1\u06f8 \u0631\u0648\u0632 \u062f\u0648 \u0641\u0635\u0644 \u0631\u0627 \u06af\u0631\u0641\u062a\u0647 \u0648 \u0628\u0631\u0634 censored \u0648\u0633\u0637 \u0631\u0634\u062f \u0641\u0639\u0627\u0644 \u0627\u0633\u062a \u2014 \u062d\u062f\u0627\u0642\u0644 \u062f\u0648 \u0686\u0631\u062e\u0647 \u062c\u062f\u0627 \u0634\u0648\u062f",
+      "minSeparations": 2,
+      "keepCorrect": false
+    }
+  ],
+  "unresolved_label_reasons": {
+    "status_round2": "all 5 human-labeled cases resolve under the winner (C31_lvl16_rd08_eg150, family C); the round-1 unresolved fields 60 and 399 both resolve",
+    "known_caveats": {
+      "f177_long_window": "field 177 gains one 701d complete window [2019-04-06..2021-03-07] containing the 2020 weed peak as interior; the boundary SET matches v2 within +/-90d and no window isolates the peak, but a conservative owner preferring the round-1 gap rendering can pick the wmax540 variant (C28_lvl18_rd08_wmax540, 3/5 labels)",
+      "f177_strict_tol45": "the +/-45d round-1 keep verdict stays false (re-timings 1427 vs 1377 = 50d, 2198 vs 2145 = 53d)",
+      "rd_corridor_sensitivity": "fixing D5 (f334@4472, raw-drop 0.0832) while rejecting the f255@4833 bare-stub trough (0.0862) requires rd_min in the measured corridor [0.083, 0.086]; the winner uses 0.08; rd 0.07 re-opens D3 and rd 0.10 re-opens D5 (C13/C34)",
+      "indistinguishable_pairs": "f60@1250 (human: reject) vs f257@2646 (judge D4: accept) remain locally indistinguishable on every measured feature; the winner rejects both (D4 is instead satisfied by the 2519 boundary inside the f257 gap)",
+      "runner_ups": "C29_lvl18_rd08_eg150 (5/5 + 5/5, lvl 0.18) and C32_lvl20_rd08_eg150 (5/5 + 5/5, lvl 0.20) are equally valid on labels/defects with slightly higher drift; REF_A14 (round-1 family A) resolves 3/5 with 2/5 defects and alignment 0.51 \u2014 retained as the fallback if the trough family is rejected"
+    }
+  },
+  "inputs": {
+    "stats_zarr": "Data/Processed/satellite/stats.zarr",
+    "stat": "median",
+    "loader": "ssl_anomaly.io.stats_zarr (official)",
+    "index_formulas": "official loader stats_zarr.py:106-121 (eps=1e-8, documented clips); LST_C = lst_median - 273.15",
+    "validity_rules": [
+      "valid_frac >= 0.5 else whole cell NaN (1769 cells)",
+      "n_pixels >= 1 checked (1042 zero-cells, subset of the vf rule)",
+      "date 2016-10-01 (time value 1281, array position 112) excluded globally",
+      "NaNs masked, never filled"
+    ],
+    "soil_moisture": {
+      "available": "regional only \u2014 Data/Weather/features/point_01_features.parquet, single ERA5 ROI corner (lat 31.032, lon 48.282), hourly 2012-12-31..2026-09-11, sm_0_7cm mean 0.060 m3/m3, sm_7_28cm mean 0.146 m3/m3",
+      "used": "not used by the winner",
+      "substitute": "NDMI (per-field, nir/swir1) is the field-level moisture proxy"
+    }
+  },
+  "human_labels": {
+    "cycle_count_targets": {
+      "60": 3,
+      "257": 3,
+      "32": 2,
+      "399": 2
+    },
+    "keep_field": 177,
+    "interpretation": "minSeparations scored as minimum number of cycles overlapping the labeled target region by >=90d; field 177 keep-correct is boundary-set-based (round 2): all 11 v2 boundaries matched within +/-90d and none extra, no UNMATCHED boundary in the measured weed-peak zone (2190, 2790) \u2014 peak at day 2705, support 2648-2760, matched re-timed boundaries (e.g. 2145->2198) are exempt \u2014, no built window fully inside the zone, at most one trailing-review boundary; the round-1 count-proxy verdict (11-12 windows) is recorded separately as resolved_strict_tol45; field 60 additionally preserves the 2018-2020 structure (F60_PRESERVE over 1718..2946, none in the fallow gap)"
+  },
+  "winner_case_results": {
+    "60": {
+      "extractedCycles": 3,
+      "minCycles": 3,
+      "resolved": true,
+      "windows": [
+        {
+          "start": "2024-09-07 00:00:00",
+          "end": "2025-03-11 00:00:00",
+          "length_days": 185,
+          "censored": false
+        },
+        {
+          "start": "2025-03-11 00:00:00",
+          "end": "2026-02-15 00:00:00",
+          "length_days": 341,
+          "censored": false
+        },
+        {
+          "start": "2026-02-15 00:00:00",
+          "end": "2026-09-11 00:00:00",
+          "length_days": 208,
+          "censored": true
+        }
+      ]
+    },
+    "257": {
+      "extractedCycles": 3,
+      "minCycles": 3,
+      "resolved": true,
+      "windows": [
+        {
+          "start": "2020-02-21 00:00:00",
+          "end": "2021-12-18 00:00:00",
+          "length_days": 666,
+          "censored": false
+        },
+        {
+          "start": "2024-09-15 00:00:00",
+          "end": "2026-03-27 00:00:00",
+          "length_days": 558,
+          "censored": false
+        },
+        {
+          "start": "2026-03-27 00:00:00",
+          "end": "2026-09-04 00:00:00",
+          "length_days": 161,
+          "censored": true
+        }
+      ]
+    },
+    "32": {
+      "extractedCycles": 2,
+      "minCycles": 2,
+      "resolved": true,
+      "windows": [
+        {
+          "start": "2024-12-16 00:00:00",
+          "end": "2026-04-01 00:00:00",
+          "length_days": 471,
+          "censored": false
+        },
+        {
+          "start": "2026-04-01 00:00:00",
+          "end": "2026-09-04 00:00:00",
+          "length_days": 156,
+          "censored": true
+        }
+      ]
+    },
+    "399": {
+      "extractedCycles": 2,
+      "minCycles": 2,
+      "resolved": true,
+      "windows": [
+        {
+          "start": "2024-01-30 00:00:00",
+          "end": "2026-01-21 00:00:00",
+          "length_days": 722,
+          "censored": false
+        },
+        {
+          "start": "2026-01-21 00:00:00",
+          "end": "2026-09-04 00:00:00",
+          "length_days": 226,
+          "censored": true
+        }
+      ]
+    },
+    "177": {
+      "extractedCycles": 13,
+      "minCycles": 11,
+      "resolved": true,
+      "resolved_count_proxy_round1": false,
+      "resolved_strict_tol45": false,
+      "isolating_windows": [],
+      "long_windows_over_540": [
+        701
+      ],
+      "structure_extras": [],
+      "structure_misses": [],
+      "structure_extras_strict_tol45": [
+        1427,
+        2198
+      ],
+      "structure_misses_strict_tol45": [
+        1377,
+        2145
+      ],
+      "boundaries": [
+        308,
+        713,
+        1076,
+        1427,
+        1773,
+        2198,
+        2899,
+        3215,
+        3638,
+        3904,
+        4363,
+        4672
+      ],
+      "weed_gap_2020_hits": [],
+      "trail_extra_boundaries": [
+        4672
+      ],
+      "last_cycle_censored_flag_review": {
+        "t_start": 4672,
+        "t_end": 4913,
+        "length_days": 241,
+        "censored": true,
+        "trail_split_boundaries": [
+          4672
+        ],
+        "verdict": "trailing window ends at the archive edge (2026-09-10); with no interior harvest boundary the flag censored=True is correct (right-censoring, repo semantics cycles.py:324-338) and the window must not be used as a clean training cycle; one interior boundary was found at day 4672 (~2026-01-13), so the full cycle is split off and the flag review outcome is 'was merged with a trailing stub'"
+      }
+    }
+  },
+  "parity_check": "round-1 family-A: 490/490 identical to shipped detect_harvest_candidates (recorded in round-1 artifacts); round-2 family-C: all emitted boundaries are cached find_peaks trough days by construction",
+  "comparison_with_v2": {
+    "v2_total": 4458,
+    "v3_total": 5271,
+    "v2_clean": 3478,
+    "v3_clean": 4291,
+    "v2_censored": 980,
+    "v3_censored": 980,
+    "v2_fields_with_cycles": 490,
+    "v3_fields_with_cycles": 490,
+    "v2_clean_len_median": 366.0,
+    "v3_clean_len_median": 370.0,
+    "v2_clean_len_p90": 449.0,
+    "v3_clean_len_p90": 533.0,
+    "ks_2samp_clean_length": {
+      "statistic": 0.09753728500040673,
+      "pvalue": 2.3285905510405447e-16
+    },
+    "mannwhitneyu_clean_length": {
+      "statistic": 6958490.0,
+      "pvalue": 3.013043090008579e-07
+    }
+  },
+  "sweep_reference": ".scratch/lightweight-growth-ad/outputs/audit/sweep_results.json",
+  "supersedes": "Data/Processed/cycles_490_v2.parquet (kept frozen in place)",
+  "validation_ladder_rung": "L2 (unsupervised segmentation; human labels cover 5 fields only)"
+}

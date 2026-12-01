@@ -1,0 +1,55 @@
+{
+  "mode": "smoke",
+  "n_samples": 15194,
+  "n_train": 10818,
+  "n_test": 4376,
+  "date_range": [
+    "2013-03-30",
+    "2026-09-10"
+  ],
+  "n_dates": 537,
+  "n_fields": 30,
+  "seed": 42,
+  "device": "cpu",
+  "wall_seconds": 13.48,
+  "git_sha": "ea2fae67bf7e4a72697ff4c35f2367de7df26bc1",
+  "data_source": "Data/Processed/satellite/stats.zarr (median) + working/cycles_490_v3.parquet",
+  "removed_dates": [
+    "2016-10-01"
+  ],
+  "metrics": {
+    "isolation_forest": {
+      "auc_pr": 0.17296794674748195,
+      "auc_roc": 0.7173648714985914,
+      "n_test": 4376,
+      "n_injected": 437
+    },
+    "b0_zscore": {
+      "auc_pr": 0.16994750300123113,
+      "auc_roc": 0.7058273685140033,
+      "n_test": 4376,
+      "n_injected": 437
+    },
+    "robust_mahalanobis": {
+      "auc_pr": 0.17344636425311388,
+      "auc_roc": 0.7162639868986018,
+      "n_test": 4376,
+      "n_injected": 437
+    },
+    "lof": {
+      "auc_pr": 0.14317558302444172,
+      "auc_roc": 0.6337847831605903,
+      "n_test": 4376,
+      "n_injected": 437
+    },
+    "ocsvm": {
+      "auc_pr": 0.23307840928710952,
+      "auc_roc": 0.7295187536708256,
+      "n_test": 4376,
+      "n_injected": 437
+    }
+  },
+  "threshold_rule": "score > 95th percentile of training scores => anomaly",
+  "pixel_arm": "deferred",
+  "pixel_note": ""
+}

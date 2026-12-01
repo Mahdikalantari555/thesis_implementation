@@ -1,0 +1,3618 @@
+[
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.16,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 150,
+      "name": "C31_lvl16_rd08_eg150"
+    },
+    "param_hash": "33e042754f972a06",
+    "n_resolved": 5,
+    "n_defects_fixed": 5,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9866
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5223,
+      "n_clean": 4243,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 534.0,
+      "ratio_total": 1.1716016150740243,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.162453369810065,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 150,
+      "name": "C29_lvl18_rd08_eg150"
+    },
+    "param_hash": "441d6daffb08df00",
+    "n_resolved": 5,
+    "n_defects_fixed": 5,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9791
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5247,
+      "n_clean": 4267,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 534.4000000000001,
+      "ratio_total": 1.1769851951547778,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.16839108585934948,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 150,
+      "name": "C32_lvl20_rd08_eg150"
+    },
+    "param_hash": "06ef6a2e5e99433c",
+    "n_resolved": 5,
+    "n_defects_fixed": 5,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9754
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5271,
+      "n_clean": 4291,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 533.0,
+      "ratio_total": 1.1823687752355316,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.17295469902784466,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 150,
+      "name": "C30_lvl18_rd08_eg150_sep210"
+    },
+    "param_hash": "a4f0a8059aaf4c6c",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9817
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5088,
+      "n_clean": 4108,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 528.0,
+      "ratio_total": 1.1413189771197847,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.13896895567717832,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 150,
+      "name": "C34_lvl18_rd10_eg150"
+    },
+    "param_hash": "7b18b32422f7150f",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9808
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5200,
+      "n_clean": 4220,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 531.0,
+      "ratio_total": 1.1664423508299686,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.15804004594328497,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C13_rd10_wmax730_lvl18"
+    },
+    "param_hash": "b6e9ee8dadca08cc",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9807
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5220,
+      "n_clean": 4240,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 530.0999999999999,
+      "ratio_total": 1.17092866756393,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.16187882225045072,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C03_rd10_wmax730"
+    },
+    "param_hash": "75a6dbd885e9436c",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.977
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5236,
+      "n_clean": 4256,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 531.0,
+      "ratio_total": 1.174517720951099,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.16493926840355672,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.16,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C26_lvl16_rd08_wmax730"
+    },
+    "param_hash": "e3788d8f1639f1a7",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.9865
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5248,
+      "n_clean": 4268,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 533.0,
+      "ratio_total": 1.177209510991476,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.1672284719976912,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.22,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C12_rd10_wmax730_lvl22"
+    },
+    "param_hash": "75dd4615e387fba0",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9763
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5249,
+      "n_clean": 4269,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 530.0,
+      "ratio_total": 1.177433826828174,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.16741900262606604,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C23_lvl18_rd08_wmax730"
+    },
+    "param_hash": "52d0c92a384aec0c",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.979
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5273,
+      "n_clean": 4293,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 533.0,
+      "ratio_total": 1.1828174069089277,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.17198088090423594,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C18_rd08_wmax730"
+    },
+    "param_hash": "d8c8768ab55309b2",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.9753
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5297,
+      "n_clean": 4317,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 533.0,
+      "ratio_total": 1.1882009869896815,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.1765220429182929,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.07,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C27_lvl18_rd07_wmax730"
+    },
+    "param_hash": "773ef393efe95101",
+    "n_resolved": 5,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.9786
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5318,
+      "n_clean": 4338,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 534.3000000000002,
+      "ratio_total": 1.1929116195603409,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.18047871317673128,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C24_lvl18_rd08_wmax730_sep210"
+    },
+    "param_hash": "6c4bd0b98ca75265",
+    "n_resolved": 5,
+    "n_defects_fixed": 3,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.9816
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5112,
+      "n_clean": 4132,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 526.9000000000001,
+      "ratio_total": 1.1467025572005383,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.14367484671459088,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.15,
+      "end_guard": 150,
+      "name": "C33_lvl18_rd08_eg150_amp15"
+    },
+    "param_hash": "15a1f77943b5a634",
+    "n_resolved": 4,
+    "n_defects_fixed": 5,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9791
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5191,
+      "n_clean": 4249,
+      "n_censored": 942,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 536.2000000000003,
+      "ratio_total": 1.1644235082996859,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.15766095799986674,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.2
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.25,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C17_rd10_wmax730_prom25_sep210"
+    },
+    "param_hash": "160640358d92e930",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9798
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4972,
+      "n_clean": 3992,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 372.0,
+      "len_clean_p90": 535.9000000000001,
+      "ratio_total": 1.1152983400628085,
+      "ratio_clean_median": 1.0163934426229508,
+      "drift_penalty": 0.11725219912067776,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.15,
+      "end_guard": 0,
+      "name": "C14_rd10_wmax730_amp15_sep210"
+    },
+    "param_hash": "7d91ca1d2aac189c",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9792
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5017,
+      "n_clean": 4089,
+      "n_censored": 928,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 516.0,
+      "ratio_total": 1.1253925527142217,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.12491627514147326,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.2
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C04_rd10_wmax730_sep210"
+    },
+    "param_hash": "713980154a4cb64d",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9792
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5085,
+      "n_clean": 4105,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 514.5999999999999,
+      "ratio_total": 1.1406460296096905,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.1383791591398806,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "mean",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C15_mean_wmax730"
+    },
+    "param_hash": "99e2ee039f8c8018",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9352
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1424,
+            2199
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4666
+          ],
+          "long_windows_over_540": [
+            695
+          ],
+          "last_cycle": {
+            "t_start": 4666,
+            "t_end": 4913,
+            "length_days": 247,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5101,
+      "n_clean": 4121,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 521.0,
+      "ratio_total": 1.1442350829968595,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.14017120009556425,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.25,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C06_rd10_wmax730_prom25"
+    },
+    "param_hash": "4a4773b9dda1d970",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9773
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5121,
+      "n_clean": 4141,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 372.0,
+      "len_clean_p90": 549.0,
+      "ratio_total": 1.148721399730821,
+      "ratio_clean_median": 1.0163934426229508,
+      "drift_penalty": 0.1467797579526263,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.15,
+      "end_guard": 0,
+      "name": "C05_rd10_wmax730_amp15"
+    },
+    "param_hash": "096997656a97d6a6",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.977
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5161,
+      "n_clean": 4237,
+      "n_censored": 924,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 531.8000000000002,
+      "ratio_total": 1.1576940331987438,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.15186496032136487,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.2
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.25,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C25_lvl18_rd08_wmax730_prom25"
+    },
+    "param_hash": "640b1a616098c213",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.9795
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5150,
+      "n_clean": 4170,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 372.0,
+      "len_clean_p90": 558.0,
+      "ratio_total": 1.155226558995065,
+      "ratio_clean_median": 1.0163934426229508,
+      "drift_penalty": 0.15242674014785776,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.15,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C08_rd15_wmax730"
+    },
+    "param_hash": "44e45afb7cb2c983",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9785
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5175,
+      "n_clean": 4195,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 530.0,
+      "ratio_total": 1.160834454912517,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.15322075950733613,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.12,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C11_rd12_wmax730"
+    },
+    "param_hash": "7bd3799ccac2a06d",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9782
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5196,
+      "n_clean": 4216,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 369.0,
+      "len_clean_p90": 528.5,
+      "ratio_total": 1.1655450874831763,
+      "ratio_clean_median": 1.0081967213114753,
+      "drift_penalty": 0.1572705191642564,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.25,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C09_rd10_wmax730_rise25_sep210"
+    },
+    "param_hash": "10618620dc809801",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9789
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": [
+            1250
+          ]
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 3,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5238,
+      "n_clean": 4258,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 372.0,
+      "len_clean_p90": 537.0,
+      "ratio_total": 1.1749663526244953,
+      "ratio_clean_median": 1.0163934426229508,
+      "drift_penalty": 0.16936977155773325,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.25,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.15,
+      "end_guard": 0,
+      "name": "C19_rd10_wmax730_rise25_amp15"
+    },
+    "param_hash": "a566901d6bfb1aab",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9769
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": [
+            1250
+          ]
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 3,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5326,
+      "n_clean": 4401,
+      "n_censored": 925,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 543.0,
+      "ratio_total": 1.1947061462539255,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.18333508854651526,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.2
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.25,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C07_rd10_wmax730_rise25"
+    },
+    "param_hash": "6c67b7ee4aa63c10",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9769
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": [
+            1250
+          ]
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 3,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5401,
+      "n_clean": 4421,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 543.0,
+      "ratio_total": 1.2115298340062808,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.19731872276552884,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.25,
+      "lvl_deep": 0.22,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C21_rd10_wmax730_lvl22_rise25"
+    },
+    "param_hash": "bcf772981e5d0c43",
+    "n_resolved": 4,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9762
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": [
+            1250
+          ]
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 3,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [
+            701
+          ],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5407,
+      "n_clean": 4427,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 370.0,
+      "len_clean_p90": 540.4000000000001,
+      "ratio_total": 1.2128757290264693,
+      "ratio_clean_median": 1.010928961748634,
+      "drift_penalty": 0.19842901155464268,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.15,
+      "min_sep": 150,
+      "window_max": 540,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C01_defaults_rd15"
+    },
+    "param_hash": "ced551bcc52de52f",
+    "n_resolved": 3,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9785
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4778,
+      "n_clean": 3798,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 363.0,
+      "len_clean_p90": 444.0,
+      "ratio_total": 1.0717810677433828,
+      "ratio_clean_median": 0.9918032786885246,
+      "drift_penalty": 0.0734370635081985,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 540,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C02_rd10"
+    },
+    "param_hash": "0e87336fb02b85d5",
+    "n_resolved": 3,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.977
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4832,
+      "n_clean": 3852,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 363.0,
+      "len_clean_p90": 445.0,
+      "ratio_total": 1.0838941229250785,
+      "ratio_clean_median": 0.9918032786885246,
+      "drift_penalty": 0.08467547523709441,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 540,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C10_rd10_wmax540"
+    },
+    "param_hash": "0e87336fb02b85d5",
+    "n_resolved": 3,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.977
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4832,
+      "n_clean": 3852,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 363.0,
+      "len_clean_p90": 445.0,
+      "ratio_total": 1.0838941229250785,
+      "ratio_clean_median": 0.9918032786885246,
+      "drift_penalty": 0.08467547523709441,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.18,
+      "rd_min": 0.08,
+      "min_sep": 150,
+      "window_max": 540,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C28_lvl18_rd08_wmax540"
+    },
+    "param_hash": "42a37862a2fcf306",
+    "n_resolved": 3,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": true,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.979
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4857,
+      "n_clean": 3877,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 363.0,
+      "len_clean_p90": 445.0,
+      "ratio_total": 1.0895020188425302,
+      "ratio_clean_median": 0.9918032786885246,
+      "drift_penalty": 0.08983597796818829,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "mean",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 210,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C22_rd10_wmax730_mean_sep210"
+    },
+    "param_hash": "859e1354fdb725d9",
+    "n_resolved": 3,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.9351
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1424,
+            2199
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4666
+          ],
+          "long_windows_over_540": [
+            695
+          ],
+          "last_cycle": {
+            "t_start": 4666,
+            "t_end": 4913,
+            "length_days": 247,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4970,
+      "n_clean": 3990,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 505.0,
+      "ratio_total": 1.1148497083894122,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.11550396974789458,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "savi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 730,
+      "amp_min": 0.0,
+      "end_guard": 0,
+      "name": "C16_savi_wmax730"
+    },
+    "param_hash": "e2c14e8c0e91cda6",
+    "n_resolved": 3,
+    "n_defects_fixed": 3,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": false,
+      "D1_alignment_share": 0.8749
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [
+            2388
+          ],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 13,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            2202
+          ],
+          "misses_strict_tol45": [
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4656
+          ],
+          "long_windows_over_540": [
+            685
+          ],
+          "last_cycle": {
+            "t_start": 4656,
+            "t_end": 4913,
+            "length_days": 257,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 5254,
+      "n_clean": 4274,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 371.0,
+      "len_clean_p90": 546.4000000000005,
+      "ratio_total": 1.1785554060116645,
+      "ratio_clean_median": 1.0136612021857923,
+      "drift_penalty": 0.17107382090270548,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.1
+  },
+  {
+    "config": {
+      "family": "A",
+      "veg_set": [
+        "ndvi",
+        "savi",
+        "ndmi"
+      ],
+      "corrob": "none",
+      "veg_drop": 0.2,
+      "lst_rise": 3.0,
+      "swir_rise": 0.05,
+      "ctx_days": 120,
+      "min_gap": 5,
+      "vf_min": 0.5,
+      "dedup_days": 120,
+      "edge_guard": 30,
+      "span_rule": "lost",
+      "w_long": 450,
+      "window_max": 540,
+      "name": "REF_A14_round1_winner"
+    },
+    "param_hash": "7362f300befb1f46",
+    "n_resolved": 3,
+    "n_defects_fixed": 2,
+    "defects": {
+      "D2_f203_second_season": false,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": false,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.5098
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [
+            2376
+          ],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            2817,
+            3545
+          ],
+          "misses_strict_tol45": [
+            2897,
+            3625
+          ],
+          "trail_extra_boundaries": [
+            4632
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4632,
+            "t_end": 4913,
+            "length_days": 281,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4889,
+      "n_clean": 3909,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 367.0,
+      "len_clean_p90": 448.0,
+      "ratio_total": 1.0966801256168686,
+      "ratio_clean_median": 1.0027322404371584,
+      "drift_penalty": 0.09365180595943336,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 3.5
+  },
+  {
+    "config": {
+      "family": "A",
+      "veg_set": [
+        "ndvi",
+        "savi",
+        "ndmi"
+      ],
+      "corrob": "none",
+      "veg_drop": 0.2,
+      "lst_rise": 3.0,
+      "swir_rise": 0.05,
+      "ctx_days": 120,
+      "min_gap": 5,
+      "vf_min": 0.5,
+      "dedup_days": 180,
+      "edge_guard": 30,
+      "span_rule": "lost",
+      "w_long": 450,
+      "window_max": 540,
+      "name": "REF_A05_round1_runner"
+    },
+    "param_hash": "8ade05bf49dbecc2",
+    "n_resolved": 3,
+    "n_defects_fixed": 2,
+    "defects": {
+      "D2_f203_second_season": false,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": false,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.5102
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": false,
+        "note": {
+          "extras": [
+            2385
+          ],
+          "misses": [
+            2520
+          ],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 3,
+        "minCycles": 3,
+        "resolved": true
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            2817,
+            3545
+          ],
+          "misses_strict_tol45": [
+            2897,
+            3625
+          ],
+          "trail_extra_boundaries": [
+            4632
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4632,
+            "t_end": 4913,
+            "length_days": 281,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4979,
+      "n_clean": 3999,
+      "n_censored": 980,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 368.0,
+      "len_clean_p90": 449.0,
+      "ratio_total": 1.116868550919695,
+      "ratio_clean_median": 1.005464480874317,
+      "drift_penalty": 0.11325363508015092,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 3.4
+  },
+  {
+    "config": {
+      "family": "C",
+      "trough_series": "ndvi",
+      "prom_min": 0.15,
+      "rise_min": 0.3,
+      "lvl_deep": 0.2,
+      "rd_min": 0.1,
+      "min_sep": 150,
+      "window_max": 540,
+      "amp_min": 0.15,
+      "end_guard": 0,
+      "name": "C20_rd10_wmax540_amp15"
+    },
+    "param_hash": "5b0b067d6010b840",
+    "n_resolved": 2,
+    "n_defects_fixed": 4,
+    "defects": {
+      "D2_f203_second_season": true,
+      "D4_f257_gap_2020": true,
+      "D5_f334_2025_floor": false,
+      "D6_f412_floor_start": true,
+      "D3_f255_no_bare_stub": true,
+      "D1_alignment_share": 0.977
+    },
+    "cases": {
+      "60": {
+        "extractedCycles": 2,
+        "minCycles": 3,
+        "resolved": false,
+        "preserved_ok": true,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "fallow_hits": []
+        }
+      },
+      "257": {
+        "extractedCycles": 1,
+        "minCycles": 3,
+        "resolved": false
+      },
+      "32": {
+        "extractedCycles": 2,
+        "minCycles": 2,
+        "resolved": true
+      },
+      "399": {
+        "extractedCycles": 1,
+        "minCycles": 2,
+        "resolved": false
+      },
+      "177": {
+        "extractedCycles": 12,
+        "minCycles": 11,
+        "resolved": true,
+        "resolved_strict_tol45": false,
+        "note": {
+          "extras": [],
+          "misses": [],
+          "weed_zone_hits": [],
+          "isolating_windows": [],
+          "extras_strict_tol45": [
+            1427,
+            2198
+          ],
+          "misses_strict_tol45": [
+            1377,
+            2145
+          ],
+          "trail_extra_boundaries": [
+            4672
+          ],
+          "long_windows_over_540": [],
+          "last_cycle": {
+            "t_start": 4672,
+            "t_end": 4913,
+            "length_days": 241,
+            "censored": true
+          }
+        }
+      }
+    },
+    "global": {
+      "n_total": 4757,
+      "n_clean": 3833,
+      "n_censored": 924,
+      "n_fields_with_cycles": 490,
+      "len_clean_median": 363.0,
+      "len_clean_p90": 445.0,
+      "ratio_total": 1.0670704351727232,
+      "ratio_clean_median": 0.9918032786885246,
+      "drift_penalty": 0.06903223205472502,
+      "disqualified": false,
+      "flag": "ok"
+    },
+    "wall_s": 0.2
+  }
+]

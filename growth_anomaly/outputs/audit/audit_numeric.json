@@ -1,0 +1,906 @@
+{
+  "header": {
+    "script": "/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/audit_cycles.py",
+    "created_utc": "2026-11-29T16:13:08Z",
+    "python": "3.11.18",
+    "platform": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+    "epoch": {
+      "base_date": "2013-03-30",
+      "units": "days since 2013-03-30 (stats.zarr time array; loader src/ssl_anomaly/io/stats_zarr.py:22,:69-71; exporter segment_and_export_cycles_490.py:70-73)",
+      "note": "legacy audit_cycles.py:129 epoch (1970-01-01) deliberately NOT copied"
+    },
+    "mapping": {
+      "rule": "date(i) = 2013-03-30 + time[i] days, proleptic_gregorian, UTC; date -> index only via membership in stats.zarr's own time array (series is irregular; consecutive index != consecutive day); indices are NEVER built from METRIC product directory enumeration (2022-08-07 trap)",
+      "time_array": {
+        "n": 538,
+        "first_day": 0,
+        "last_day": 4912,
+        "first_date": "2013-03-30",
+        "last_date": "2026-09-10",
+        "monotonic_unique": true,
+        "min_adjacent_gap_days": 1,
+        "max_adjacent_gap_days": 57,
+        "excluded_day": 1281,
+        "excluded_date": "2016-10-01",
+        "excluded_position": 112
+      },
+      "zonal_stats_538_filenames_match_time_md5": "5411c9e9642f1a92a55439a03dbfe5e5 (verified read-only in a prior session, reported by the ask)"
+    },
+    "inputs": {
+      "cycles_v2": {
+        "path": "/home/mahdi/RS/Thesis/Data/Processed/cycles_490_v2.parquet",
+        "sha256": "99a5253f6412f8db99e0e6bcaf02650af8f3c4c42ad2d2e16f57c212f8c0301d",
+        "size_bytes": 110980
+      },
+      "cycles_v1": {
+        "path": "/home/mahdi/RS/Thesis/thesis_implementation/data/processed/cycles_490.parquet",
+        "sha256": "930a6cdeff01a16513fd982e7f52122a5785846a77a8a992772bb0f8d2755f15",
+        "size_bytes": 56924
+      },
+      "provenance": {
+        "path": "/home/mahdi/RS/Thesis/Data/Processed/cycles_490_v2.provenance.json",
+        "sha256": "c7af95c11301fb10372e65463d4386dfde6e17b471c2cd401e3ca9e6f871f321"
+      },
+      "provenance_twin_identical_md5": false,
+      "stats_zarr": "/home/mahdi/RS/Thesis/Data/Processed/satellite/stats.zarr"
+    },
+    "n_cycles": 4458,
+    "n_fields": 490,
+    "n_clean": 3478,
+    "n_censored": 980,
+    "t_range": {
+      "days": {
+        "t_start_min": 0,
+        "t_end_max": 4913,
+        "last_covered_day": 4912
+      },
+      "dates": {
+        "first_cycle_date": "2013-03-30",
+        "last_covered_date": "2026-09-10",
+        "t_end_max_exclusive_date": "2026-09-11",
+        "note": "t_end is exclusive; last_covered = t_end-1"
+      }
+    },
+    "validation_ladder_rung": "L1-L2: this audits unsupervised segmentation artifacts (structure learned from NDVI series). No stress ground truth exists; cycles are 'cycles/candidates', not 'stress' anomalies (AGENTS §3; README stress-feature-screen:99-104). NDVI checks are plausibility, not validation against independent agronomic evidence (that is L4).",
+    "exit_code_semantics": "1 if any severity=='hard' check failed; 'warn' items violate the ask's stated threshold but match by-design detector behavior documented in their notes"
+  },
+  "checks": [
+    {
+      "name": "check_01_field_coverage",
+      "ask_item": "1",
+      "threshold": "unique fields == 490 exactly; field_id covers 1..490 with no gaps; == provenance v2_fields_with_cycles=490",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 490,
+      "pass_count": 490,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "provenance comparison.v2_fields_with_cycles read from cycles_490_v2.provenance.json"
+      ],
+      "n_unique_fields": 490,
+      "n_missing_ids": 0,
+      "n_unexpected_ids": 0,
+      "provenance_v2_fields_with_cycles": 490
+    },
+    {
+      "name": "check_02a_tiling_overlap",
+      "ask_item": "2",
+      "threshold": "next.t_start - prev.t_end == 0 exactly; overlap > 0 days is a segmentation regression (flag overlap_with_neighbour, audit_cycles.py:206-211)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 3968,
+      "pass_count": 3968,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "consecutive pairs sorted by t_start within each farm",
+        "same logic as audit_cycles.py:206-211 overlap_with_neighbour"
+      ],
+      "n_farms_with_overlap": 0
+    },
+    {
+      "name": "check_02b_tiling_gap",
+      "ask_item": "2",
+      "threshold": "ask threshold: next.t_start == prev.t_end exactly (0 gap days)",
+      "severity": "warn",
+      "pass": false,
+      "n_evaluated": 3968,
+      "pass_count": 3063,
+      "fail_count": 905,
+      "fail_examples": [
+        {
+          "field": 237,
+          "prev_cycle_id": 4,
+          "prev_t_end": 2195,
+          "next_cycle_id": 5,
+          "next_t_start": 2538,
+          "gap_days": 343,
+          "classification": "ambiguous_in_180_540_needs_manual_review"
+        },
+        {
+          "field": 1,
+          "prev_cycle_id": 7,
+          "prev_t_end": 2897,
+          "next_cycle_id": 8,
+          "next_t_start": 3553,
+          "gap_days": 656,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 2,
+          "prev_cycle_id": 2,
+          "prev_t_end": 1041,
+          "next_cycle_id": 3,
+          "next_t_start": 2460,
+          "gap_days": 1419,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 2,
+          "prev_cycle_id": 4,
+          "prev_t_end": 2984,
+          "next_cycle_id": 5,
+          "next_t_start": 3580,
+          "gap_days": 596,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 3,
+          "prev_cycle_id": 2,
+          "prev_t_end": 1089,
+          "next_cycle_id": 3,
+          "next_t_start": 1733,
+          "gap_days": 644,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 3,
+          "prev_cycle_id": 5,
+          "prev_t_end": 2806,
+          "next_cycle_id": 6,
+          "next_t_start": 3586,
+          "gap_days": 780,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 4,
+          "prev_cycle_id": 7,
+          "prev_t_end": 2849,
+          "next_cycle_id": 8,
+          "next_t_start": 3545,
+          "gap_days": 696,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 5,
+          "prev_cycle_id": 5,
+          "prev_t_end": 2113,
+          "next_cycle_id": 6,
+          "next_t_start": 2714,
+          "gap_days": 601,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 5,
+          "prev_cycle_id": 9,
+          "prev_t_end": 4072,
+          "next_cycle_id": 10,
+          "next_t_start": 4665,
+          "gap_days": 593,
+          "classification": "skipped_long_span(length>540)"
+        },
+        {
+          "field": 6,
+          "prev_cycle_id": 5,
+          "prev_t_end": 2113,
+          "next_cycle_id": 6,
+          "next_t_start": 2829,
+          "gap_days": 716,
+          "classification": "skipped_long_span(length>540)"
+        }
+      ],
+      "notes": [
+        "ask threshold is 0 gap days and calls any violation a segmentation regression; HOWEVER cycles.py:298-301 skips boundary windows with length outside [180,540] (v1 semantics kept in the fused detector), and the exporter's enforced invariant is the clean-subset property (segment_and_export_cycles_490.py:134-146), so a visible gap means 'lost span without an accepted fusion candidate' (cycles.py:379-400), not a tile regression",
+        "classification per visible gap is approximate: a gap can be a chain of several skipped windows",
+        "overlaps are checked separately in check_02a (hard)"
+      ],
+      "n_farms_with_gap": 483,
+      "n_gap_pairs": 905,
+      "gap_days_min": 91.0,
+      "gap_days_median": 736.0,
+      "gap_days_max": 3623.0,
+      "n_gaps_lt_180": 5,
+      "n_gaps_gt_540": 899,
+      "n_gaps_ambiguous_180_540": 1
+    },
+    {
+      "name": "check_03a_clean_length_bounds",
+      "ask_item": "3",
+      "threshold": "all clean length_days in [180,540] (detector min/max_cycle_days, segment_and_export_cycles_490.py:101-105)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 3478,
+      "pass_count": 3478,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "cycles.py:298-301 emits only windows with min<=length<=max"
+      ],
+      "len_min": 180,
+      "len_max": 540
+    },
+    {
+      "name": "check_03b_clean_length_median",
+      "ask_item": "3",
+      "threshold": "median(clean length_days) == 366.0 exactly (+-0) (provenance v2_clean_len_median=366.0)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 3478,
+      "pass_count": 3478,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "k=10 quantiles of the clean length distribution reported in extras"
+      ],
+      "observed_median": 366.0,
+      "quantiles_deciles_k10": {
+        "q0": 180.0,
+        "q10": 288.0,
+        "q20": 320.0,
+        "q30": 340.0,
+        "q40": 354.0,
+        "q50": 366.0,
+        "q60": 379.1999999999998,
+        "q70": 394.0,
+        "q80": 416.60000000000036,
+        "q90": 449.0,
+        "q100": 540.0,
+        "median": 366.0,
+        "std_ddof1": 66.7237716027916,
+        "iqr_p75_minus_p25": 73.0,
+        "min": 180.0,
+        "max": 540.0
+      }
+    },
+    {
+      "name": "check_03c_length_sanity_flags",
+      "ask_item": "3",
+      "threshold": "individual suspicion flags: length < 240 or > 480 days (audit_cycles.py:66 LEN_MIN/LEN_MAX)",
+      "severity": "warn",
+      "pass": false,
+      "n_evaluated": 3478,
+      "pass_count": 3180,
+      "fail_count": 298,
+      "fail_examples": [
+        {
+          "field": 2,
+          "cycle_id": 4,
+          "length_days": 184,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 5,
+          "cycle_id": 9,
+          "length_days": 183,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 12,
+          "cycle_id": 3,
+          "length_days": 496,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 16,
+          "cycle_id": 6,
+          "length_days": 188,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 17,
+          "cycle_id": 6,
+          "length_days": 522,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 17,
+          "cycle_id": 7,
+          "length_days": 190,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 19,
+          "cycle_id": 1,
+          "length_days": 496,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 19,
+          "cycle_id": 4,
+          "length_days": 185,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 19,
+          "cycle_id": 6,
+          "length_days": 185,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        },
+        {
+          "field": 20,
+          "cycle_id": 2,
+          "length_days": 200,
+          "flag": "length_out_of_sanity_range(<240 or >480)"
+        }
+      ],
+      "notes": [
+        "suspicion flags, not gate failures (audit_cycles.py:194 flags only)"
+      ],
+      "n_flagged": 298
+    },
+    {
+      "name": "check_04a_kind_ratoon_domain",
+      "ask_item": "4",
+      "threshold": "kind in {plant,ratoon}; plant <=> ratoon_no==0; ratoon <=> ratoon_no>=1 (all rows)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": []
+    },
+    {
+      "name": "check_04b_ratoon_chain",
+      "ask_item": "4",
+      "threshold": "first ratoon of each farm == 1 and consecutive ratoons +1 exactly (cycles.py:303-308 semantics over clean cycles)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 3478,
+      "pass_count": 3478,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "applied to clean (censored=False) cycles — the cited code cycles.py:303-308 is the clean-cycle loop; censored rows are covered by check_04a domain rules",
+        "ratoon_no restarts at 1 after a plant (replant) cycle"
+      ]
+    },
+    {
+      "name": "check_04c_harvest_day_alias",
+      "ask_item": "4",
+      "threshold": "harvest_day == end_harvest exactly on every row (alias, cycles.py:49-51)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "DSH/phase must be derived from start_harvest, not harvest_day (ask known-trap list; cycle_inputs.py:61 docstring is local to that dataclass)"
+      ]
+    },
+    {
+      "name": "check_04d_clean_harvest_window",
+      "ask_item": "4",
+      "threshold": "clean rows: start_harvest >= 0; t_start >= start_harvest; t_end <= end_harvest; |(end_harvest-start_harvest) - length_days| <= 2 days; length_days == t_end - t_start",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 3478,
+      "pass_count": 3478,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "the 2-day tolerance is the ask's inference from the docstring 'just after start_harvest / just before end_harvest' (cycles.py:28-31); exact boundary confirmed by the run (observed max deviation reported)",
+        "trailing censored rows have t_end = grid[-1]+1 = end_harvest+1 (cycles.py:324-338) and are out of scope here by the ask"
+      ],
+      "max_abs_dev_days": 0
+    },
+    {
+      "name": "check_04e_start_harvest_minus1",
+      "ask_item": "4",
+      "threshold": "start_harvest == -1 allowed ONLY on the farm's series-start censored cycle (cycles.py:287)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 490,
+      "pass_count": 490,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "informational (not gated): leading censored cycles with start_harvest != -1 are reported in extras"
+      ],
+      "n_leading_censored": 490,
+      "n_leading_with_minus1": 490
+    },
+    {
+      "name": "check_05_censored_counts",
+      "ask_item": "5",
+      "threshold": "count(censored=True)==980, count(censored=False)==3478, sum==4458 (provenance v2_total/v2_clean; clean rate 21.98%% clean-side note: 980/4458 = 21.98%% censored)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "farms with at least one clean cycle reported in extras"
+      ],
+      "n_censored": 980,
+      "n_clean": 3478,
+      "n_total": 4458,
+      "farms_with_at_least_one_clean_cycle": 490,
+      "farms_with_any_cycle": 490,
+      "censored_share": 0.2198,
+      "provenance_v2_total": 4458,
+      "provenance_v2_clean": 3478
+    },
+    {
+      "name": "check_06a_day_bounds",
+      "ask_item": "6",
+      "threshold": "0 <= t_start; t_end <= 4913 with exclusive-end rule (t_end == 4913 only for trailing-censored rows with end_harvest == 4912); clean rows held to the ask's strict t_end <= 4912",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "ask states t_end <= 4912; observed rows at t_end == 4913 are trailing-censored with end_harvest == 4912 — exclusive-end semantics (cycles.py:324-338: t_end = grid[-1]+1), counted separately so both readings are visible",
+        "day -> date mapping: date(i) = 2013-03-30 + i days (UTC)"
+      ],
+      "n_t_end_gt_4912_strict": 341,
+      "n_t_end_4913_exclusive_trailing_censored": 341,
+      "n_clean_out_of_strict_range": 0,
+      "observed_t_end_max": 4913,
+      "observed_t_start_min": 0
+    },
+    {
+      "name": "check_06b_edge_guard_first_last_cycle",
+      "ask_item": "6",
+      "threshold": "first cycle within 30 days of series start (t_start <= 30) and last cycle within 30 days of series end (last covered day t_end-1 >= 4882)",
+      "severity": "warn",
+      "pass": false,
+      "n_evaluated": 980,
+      "pass_count": 791,
+      "fail_count": 189,
+      "fail_examples": [
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 2,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 3,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 5,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 6,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 7,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 9,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 12,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 15,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 19,
+          "t_start": 49,
+          "edge_guard": 30
+        },
+        {
+          "problem": "first_cycle_t_start_gt_edge_guard",
+          "field": 20,
+          "t_start": 49,
+          "edge_guard": 30
+        }
+      ],
+      "notes": [
+        "ask premise maps provenance edge_guard=30 onto the first/last cycle placement; in code edge_guard constrains fusion candidates inside lost spans (cycles.py:365, cycles.py:491), while the leading censored window simply starts at the field's first surviving observation (cycles.py:285 grid[0]; smoothing.py:98-100) — later starts are data-driven, not guard violations; reported so the owner can reclassify",
+        "last side: distance measured on last covered day (t_end-1) because t_end is exclusive"
+      ],
+      "n_first_cycle_violations": 189,
+      "n_last_cycle_violations": 0,
+      "first_cycle_t_start_max": 49,
+      "last_cycle_t_end_min": 4906
+    },
+    {
+      "name": "check_07a_ndvi_cycle_profile",
+      "ask_item": "7",
+      "threshold": "clean cycles: NDVI from median red/nir (stats_zarr.py:106-117, eps=1e-08, clip [-1,1]) over dates in [t_start, t_end) with valid_frac >= 0.5 and day 1281 (2016-10-01) excluded: n_obs >= 6 AND max-min >= 0.1 AND max >= 0.4",
+      "severity": "warn",
+      "pass": true,
+      "n_evaluated": 3478,
+      "pass_count": 3478,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "expected reference ~70-80% pass rate (ask item 7): the exact rate is reported, not claimed; warn severity only",
+        "no L8/L9 harmonization offset applied — identical to the unharmonized NDVI the detector itself consumed (segment_and_export_cycles_490.py:75-76); between-sensor era mixing (L9 from 2021-12-10) is a recorded caveat",
+        "dates indexed ONLY from stats.zarr's own time array",
+        "2016-10-01 exclusion is an owner decision recorded in .scratch/stress-feature-screen (config.yaml:73-74), applied here together with the valid_frac filter"
+      ],
+      "scope": "full (all fields)",
+      "pass_rate": 1.0,
+      "n_fail_drop": 0,
+      "n_fail_peak": 0,
+      "n_fail_n_obs": 0,
+      "drop_distribution": {
+        "q0": 0.26521265506744385,
+        "q10": 0.48935394883155825,
+        "q20": 0.5234060168266297,
+        "q30": 0.5447449445724487,
+        "q40": 0.5628199815750122,
+        "q50": 0.5790408253669739,
+        "q60": 0.5944074392318726,
+        "q70": 0.6086950063705444,
+        "q80": 0.6239608645439149,
+        "q90": 0.6445530414581299,
+        "q100": 0.9910555481910706,
+        "median": 0.5790408253669739,
+        "std_ddof1": 0.0683190599724199,
+        "iqr_p75_minus_p25": 0.08138670027256012,
+        "min": 0.26521265506744385,
+        "max": 0.9910555481910706
+      },
+      "peak_distribution": {
+        "q0": 0.4300713539123535,
+        "q10": 0.6402979373931885,
+        "q20": 0.6714953303337097,
+        "q30": 0.6905697405338287,
+        "q40": 0.7067191004753113,
+        "q50": 0.721388190984726,
+        "q60": 0.7346136808395386,
+        "q70": 0.7471075654029846,
+        "q80": 0.7600736618041992,
+        "q90": 0.7768931806087495,
+        "q100": 0.891796350479126,
+        "median": 0.721388190984726,
+        "std_ddof1": 0.05803327633314118,
+        "iqr_p75_minus_p25": 0.07095533609390259,
+        "min": 0.4300713539123535,
+        "max": 0.891796350479126
+      },
+      "n_obs_distribution": {
+        "q0": 6.0,
+        "q10": 25.0,
+        "q20": 28.0,
+        "q30": 29.09999999999991,
+        "q40": 31.0,
+        "q50": 32.0,
+        "q60": 34.0,
+        "q70": 37.0,
+        "q80": 59.0,
+        "q90": 70.0,
+        "q100": 111.0,
+        "median": 32.0,
+        "std_ddof1": 17.76070244265374,
+        "iqr_p75_minus_p25": 19.0,
+        "min": 6.0,
+        "max": 111.0
+      }
+    },
+    {
+      "name": "check_07b_ndvi_harvest_event",
+      "ask_item": "7",
+      "threshold": "complementary event rule at end_harvest h: median NDVI over raw-obs days [h-120, h-5) (valid_frac >= 0.5) minus NDVI at the raw obs day nearest h (within +-10 d) >= veg_drop=0.2 (cycles.py:459, cycles.py:486; NDVI-only simplification)",
+      "severity": "warn",
+      "pass": true,
+      "n_evaluated": 3466,
+      "pass_count": 3418,
+      "fail_count": 48,
+      "fail_examples": [
+        {
+          "field": 3,
+          "cycle_id": 3,
+          "end_harvest": 2177,
+          "pre_median_ndvi": 0.3125610947608948,
+          "ndvi_at_target_day": 0.14319267868995667,
+          "target_day": 2177,
+          "ndvi_drop_event": 0.1693684160709381
+        },
+        {
+          "field": 17,
+          "cycle_id": 6,
+          "end_harvest": 4138,
+          "pre_median_ndvi": 0.6418378353118896,
+          "ndvi_at_target_day": 0.497499018907547,
+          "target_day": 4137,
+          "ndvi_drop_event": 0.14433881640434265
+        },
+        {
+          "field": 20,
+          "cycle_id": 3,
+          "end_harvest": 2376,
+          "pre_median_ndvi": 0.727594792842865,
+          "ndvi_at_target_day": 0.5530158281326294,
+          "target_day": 2376,
+          "ndvi_drop_event": 0.1745789647102356
+        },
+        {
+          "field": 28,
+          "cycle_id": 1,
+          "end_harvest": 1038,
+          "pre_median_ndvi": 0.18536396324634552,
+          "ndvi_at_target_day": 0.11971933394670486,
+          "target_day": 1041,
+          "ndvi_drop_event": 0.06564462929964066
+        },
+        {
+          "field": 44,
+          "cycle_id": 2,
+          "end_harvest": 2177,
+          "pre_median_ndvi": 0.3162301182746887,
+          "ndvi_at_target_day": 0.11947298049926758,
+          "target_day": 2177,
+          "ndvi_drop_event": 0.19675713777542114
+        },
+        {
+          "field": 45,
+          "cycle_id": 3,
+          "end_harvest": 2177,
+          "pre_median_ndvi": 0.3519079089164734,
+          "ndvi_at_target_day": 0.15568183362483978,
+          "target_day": 2177,
+          "ndvi_drop_event": 0.1962260752916336
+        },
+        {
+          "field": 57,
+          "cycle_id": 7,
+          "end_harvest": 4133,
+          "pre_median_ndvi": 0.6397649049758911,
+          "ndvi_at_target_day": 0.44965553283691406,
+          "target_day": 4136,
+          "ndvi_drop_event": 0.19010937213897705
+        },
+        {
+          "field": 58,
+          "cycle_id": 4,
+          "end_harvest": 2885,
+          "pre_median_ndvi": 0.3484765887260437,
+          "ndvi_at_target_day": 0.15042467415332794,
+          "target_day": 2897,
+          "ndvi_drop_event": 0.19805191457271576
+        },
+        {
+          "field": 66,
+          "cycle_id": 6,
+          "end_harvest": 2877,
+          "pre_median_ndvi": 0.20759783685207367,
+          "ndvi_at_target_day": 0.14882244169712067,
+          "target_day": 2897,
+          "ndvi_drop_event": 0.058775395154953
+        },
+        {
+          "field": 67,
+          "cycle_id": 7,
+          "end_harvest": 4373,
+          "pre_median_ndvi": 0.5372762084007263,
+          "ndvi_at_target_day": 0.3746597170829773,
+          "target_day": 4376,
+          "ndvi_drop_event": 0.16261649131774902
+        }
+      ],
+      "notes": [
+        "ask expects a majority of harvests to pass; exact rate reported",
+        "not-evaluated cycles (pre window < 2 finite obs or no target obs within +-10 d) are excluded from the denominator mirroring cycles.py:460-466 ctx/pre-count guards",
+        "boundary days live on the smoothed daily grid; nearest-raw-obs approximation documented and its distance reported"
+      ],
+      "scope": "full (all fields)",
+      "pass_rate": 0.9862,
+      "event_delta_quantiles": {
+        "q0": 0.025897234678268433,
+        "q10": 0.245872862637043,
+        "q20": 0.2916526198387146,
+        "q30": 0.3357101380825043,
+        "q40": 0.368668794631958,
+        "q50": 0.4011349231004715,
+        "q60": 0.431852787733078,
+        "q70": 0.4608352482318878,
+        "q80": 0.4898870587348938,
+        "q90": 0.5216120481491089,
+        "q100": 0.6986001133918762,
+        "median": 0.4011349231004715,
+        "std_ddof1": 0.10390204145677263,
+        "iqr_p75_minus_p25": 0.15994737297296524,
+        "min": 0.025897234678268433,
+        "max": 0.6986001133918762
+      }
+    },
+    {
+      "name": "check_08_ndvi_at_harvest_range",
+      "ask_item": "8",
+      "threshold": "all finite ndvi_at_harvest in [-1,1]; inf counts as out-of-range; NaN allowed but counted and reported as absent (never zero-filled — AGENTS §2 provenance)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "NaN count is reported as 'absent', never substituted"
+      ],
+      "n_nan_absent": 0,
+      "n_inf_out_of_range": 0,
+      "n_out_of_range": 0,
+      "finite_min": -0.30886502042443587,
+      "finite_max": 0.6494549618902297
+    },
+    {
+      "name": "check_09_key_uniqueness_ordinal",
+      "ask_item": "9",
+      "threshold": "(field, cycle_id) unique; cycle_id per farm ascending ordinal starting at 0 or 1 with step +1 (cycle_ordinal = enumerate position, cycle_inputs.py:285), agreeing with t_start order",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 4458,
+      "pass_count": 4458,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [],
+      "n_farms_with_ordinal_violation": 0,
+      "n_duplicate_keys": 0
+    },
+    {
+      "name": "check_10a_provenance_recompute",
+      "ask_item": "10",
+      "threshold": "recompute all 9 comparison numbers from the on-disk parquets and match provenance comparison block exactly (v1_total, v1_clean, v1_clean_len_median, v2_total, v2_clean, v2_clean_len_median, v2_fields_with_cycles, v1_fields_with_cycles, v1_censored_windows_replaced_by_candidates)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 9,
+      "pass_count": 9,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "censored-replacement recomputed per-field exactly as segment_and_export_cycles_490.py:147-150",
+        "v1 artifact: /home/mahdi/RS/Thesis/thesis_implementation/data/processed/cycles_490.parquet"
+      ],
+      "recomputed": {
+        "v1_total": 1755,
+        "v1_clean": 799,
+        "v1_clean_len_median": 365.0,
+        "v2_total": 4458,
+        "v2_clean": 3478,
+        "v2_clean_len_median": 366.0,
+        "v2_fields_with_cycles": 490,
+        "v1_fields_with_cycles": 478,
+        "v1_censored_windows_replaced_by_candidates": 683
+      },
+      "provenance_block": {
+        "v1_total": 1755,
+        "v1_clean": 799,
+        "v1_clean_len_median": 365.0,
+        "v2_total": 4458,
+        "v2_clean": 3478,
+        "v2_clean_len_median": 366.0,
+        "v2_fields_with_cycles": 490,
+        "v1_fields_with_cycles": 478,
+        "v1_censored_windows_replaced_by_candidates": 683
+      },
+      "comparison_keys_match": true
+    },
+    {
+      "name": "check_10b_git_sha_vs_head",
+      "ask_item": "10",
+      "threshold": "provenance git_sha equals thesis_implementation repo HEAD",
+      "severity": "warn",
+      "pass": false,
+      "n_evaluated": 1,
+      "pass_count": 0,
+      "fail_count": 1,
+      "fail_examples": [
+        {
+          "recorded": "cfa57d86d9c27d1bc62b8c378a6e6dcbce8477d3",
+          "repo_head": "ea2fae67bf7e4a72697ff4c35f2367de7df26bc1"
+        }
+      ],
+      "notes": [
+        "provenance records creation-time HEAD (segment_and_export_cycles_490.py:190-193); the repo advancing after 2026-11-20 is expected drift — both values reported for the owner, warn severity",
+        "provenance created: 2026-11-20 19:14:46"
+      ],
+      "provenance_git_sha": "cfa57d86d9c27d1bc62b8c378a6e6dcbce8477d3",
+      "repo_head": "ea2fae67bf7e4a72697ff4c35f2367de7df26bc1"
+    },
+    {
+      "name": "check_10c_fusion_params_hash",
+      "ask_item": "10",
+      "threshold": "fusion_params_hash(FusionParams()) == provenance fusion_params_hash",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 1,
+      "pass_count": 1,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "fusion hash source: live import ssl_anomaly.phenology.cycles (cycles.py:350-376)"
+      ],
+      "recomputed_hash": "b73c5517a2fc5594",
+      "provenance_hash": "b73c5517a2fc5594",
+      "fusion_defaults": {
+        "veg_drop": 0.2,
+        "lst_rise": 3.0,
+        "swir_rise": 0.05,
+        "ctx_days": 120,
+        "min_gap": 5,
+        "vf_min": 0.5,
+        "edge_guard": 30,
+        "dedup_days": 180
+      }
+    },
+    {
+      "name": "check_10d_provenance_param_blocks",
+      "ask_item": "10",
+      "threshold": "provenance fusion_params == FusionParams() defaults and v1_params == detector bounds (180/540)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 10,
+      "pass_count": 10,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "self-consistency of the recorded parameter blocks"
+      ]
+    },
+    {
+      "name": "check_11_v1_clean_subset",
+      "ask_item": "11",
+      "threshold": "every v1 clean (field, t_start, t_end) key present among v2 clean keys (D1 rule enforced at build time in segment_and_export_cycles_490.py:139-146; re-checked here on the on-disk artifacts independently)",
+      "severity": "hard",
+      "pass": true,
+      "n_evaluated": 799,
+      "pass_count": 799,
+      "fail_count": 0,
+      "fail_examples": [],
+      "notes": [
+        "run on the artifacts as stored on disk, independent of the exporter script"
+      ],
+      "n_v1_clean_keys": 799,
+      "n_v2_clean_keys": 3478,
+      "n_missing": 0
+    }
+  ],
+  "summary": {
+    "n_checks": 23,
+    "n_hard_failed": 0,
+    "hard_failed": [],
+    "n_warn_failed": 4,
+    "warn_failed": [
+      "check_02b_tiling_gap",
+      "check_03c_length_sanity_flags",
+      "check_06b_edge_guard_first_last_cycle",
+      "check_10b_git_sha_vs_head"
+    ],
+    "wall_time_seconds": 4.03,
+    "exit_code": 0,
+    "ndvi_scope": "full"
+  }
+}

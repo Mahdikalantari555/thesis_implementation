@@ -1,0 +1,16 @@
+{"stage": "data_loaded", "t": 0.16112661361694336}
+{"stage": "features", "n": 241217}
+{"detector": "isolation_forest", "auc_pr": 0.17355554004896714, "auc_roc": 0.7251077119413294}
+{"detector": "b0_zscore", "auc_pr": 0.17331482595944636, "auc_roc": 0.7148481700955439}
+{"detector": "robust_mahalanobis", "auc_pr": 0.17571458467045586, "auc_roc": 0.723889233816645}
+{"detector": "lof", "auc_pr": 0.179009400093987, "auc_roc": 0.6679614387105632}
+{"detector": "ocsvm", "auc_pr": 0.24079397762927388, "auc_roc": 0.7544796105071891}
+{"stage": "done", "wall": 455.4427785873413, "report": "/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/outputs/report_full.json"}
+{"stage": "data_loaded", "t": 0.18307709693908691}
+{"stage": "features", "n": 241217}
+{"detector": "isolation_forest", "auc_pr": 0.17355554004896714, "auc_roc": 0.7251077119413294}
+{"detector": "b0_zscore", "auc_pr": 0.17331482595944636, "auc_roc": 0.7148481700955439}
+{"detector": "robust_mahalanobis", "auc_pr": 0.17571458467045586, "auc_roc": 0.723889233816645}
+{"detector": "lof", "auc_pr": 0.179009400093987, "auc_roc": 0.6679614387105632}
+{"detector": "ocsvm", "auc_pr": 0.24079397762927388, "auc_roc": 0.7544796105071891}
+{"stage": "done", "wall": 515.2675263881683, "report": "/home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/outputs/report_full.json"}

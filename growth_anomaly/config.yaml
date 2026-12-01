@@ -1,0 +1,21 @@
+seed: 42
+device: cpu
+stats_zarr: /home/mahdi/RS/Thesis/Data/Processed/satellite/stats.zarr
+cycles_parquet: /home/mahdi/RS/Thesis/.scratch/lightweight-growth-ad/working/cycles_490_v3.parquet
+min_valid_frac: 0.5
+removed_dates:
+  - "2016-10-01"
+phase_bin_days: 30
+features: [ndvi, ndmi, savi, lst_c]
+robust_scale_min: 1e-6
+detectors: [isolation_forest, b0_zscore, robust_mahalanobis, lof, ocsvm]
+eval:
+  injection_rate: 0.10
+  ndvi_drop: 0.15
+  lst_jump_c: 4.0
+  phase_shift_bins: 2
+  n_seeds_eval: 3
+  test_field_frac: 0.30
+pixel_arm:
+  scene: "NDVI_L8_L2SP_165039_2013-05-18_AOI.tif"
+  n_fields: 3

@@ -1,0 +1,55 @@
+{
+  "mode": "full",
+  "n_samples": 241217,
+  "n_train": 168173,
+  "n_test": 73044,
+  "date_range": [
+    "2013-03-30",
+    "2026-09-10"
+  ],
+  "n_dates": 537,
+  "n_fields": 490,
+  "seed": 42,
+  "device": "cpu",
+  "wall_seconds": 515.27,
+  "git_sha": "ea2fae67bf7e4a72697ff4c35f2367de7df26bc1",
+  "data_source": "Data/Processed/satellite/stats.zarr (median) + working/cycles_490_v3.parquet",
+  "removed_dates": [
+    "2016-10-01"
+  ],
+  "metrics": {
+    "isolation_forest": {
+      "auc_pr": 0.17355554004896714,
+      "auc_roc": 0.7251077119413294,
+      "n_test": 73044,
+      "n_injected": 7304
+    },
+    "b0_zscore": {
+      "auc_pr": 0.17331482595944636,
+      "auc_roc": 0.7148481700955439,
+      "n_test": 73044,
+      "n_injected": 7304
+    },
+    "robust_mahalanobis": {
+      "auc_pr": 0.17571458467045586,
+      "auc_roc": 0.723889233816645,
+      "n_test": 73044,
+      "n_injected": 7304
+    },
+    "lof": {
+      "auc_pr": 0.179009400093987,
+      "auc_roc": 0.6679614387105632,
+      "n_test": 73044,
+      "n_injected": 7304
+    },
+    "ocsvm": {
+      "auc_pr": 0.24079397762927388,
+      "auc_roc": 0.7544796105071891,
+      "n_test": 73044,
+      "n_injected": 7304
+    }
+  },
+  "threshold_rule": "score > 95th percentile of training scores => anomaly",
+  "pixel_arm": "implemented",
+  "pixel_note": "Processed 3 fields on scene NDVI_L8_L2SP_165039_2013-05-18_AOI.tif in 0.3s; saved pixel_sample.npy (shape [1, 28, 31])"
+}
