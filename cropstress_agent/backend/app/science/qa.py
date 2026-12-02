@@ -277,6 +277,32 @@ def valid_mask(qa: Optional[np.ndarray], config: QAMaskConfig) -> np.ndarray:
     return mask
 
 
+def cloud_mask(qa: np.ndarray, convention: str) -> Optional[np.ndarray]:
+    """Cloud/shadow mask under the declared QA convention.
+
+    Returns ``None`` for ``none``/unknown conventions. The mapping is based on
+    documented QA bits/classes, never inferred from observed values.
+    """
+    arr = np.asarray(qa)
+    if convention == "landsat_c2_qa_pixel":
+        decoded = decode_qa_pixel(arr)
+        return (
+            decoded["dilated_cloud"]
+            | decoded["cirrus"]
+            | decoded["cloud"]
+            | decoded["cloud_shadow"]
+        )
+    finite = np.isfinite(np.asarray(arr, dtype=np.float64))
+    classes = np.where(finite, arr, -1).astype(np.int64)
+    if convention == "demo_categorical":
+        return finite & (classes == 1)
+    if convention == "sentinel2_scl":
+        return finite & np.isin(classes, (3, 7, 8, 9, 10))
+    if convention == "hls_fmask":
+        return finite & np.isin(classes, (2, 3))
+    return None
+
+
 def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
     """Provenance summary: configuration + per-condition fractions.
 
@@ -285,13 +311,21 @@ def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
     """
     arr = np.asarray(qa)
     n = int(arr.size)
+    source_by_convention = {
+        "landsat_c2_qa_pixel": "qa_pixel",
+        "demo_categorical": "qa_categorical",
+        "sentinel2_scl": "scl",
+        "hls_fmask": "fmask",
+    }
     record: Dict[str, Any] = {
         "convention": config.convention,
         "config": config.to_dict(),
         "n_pixels": n,
+        "cloud_fraction_source": source_by_convention.get(config.convention),
     }
     if n == 0:
         record["valid_fraction"] = None
+        record["cloud_fraction"] = None
         return record
     if config.convention == "landsat_c2_qa_pixel":
         mask, detail = _landsat_valid_mask(arr, config)
@@ -311,6 +345,10 @@ def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
             classes = arr if np.issubdtype(np.asarray(arr).dtype, np.integer) else np.nan_to_num(arr, nan=-1).astype(np.int64)
             levels, counts = np.unique(classes, return_counts=True)
             record["class_fractions"] = {int(lv): round(float(c / n), 6) for lv, c in zip(levels, counts)}
+    clouds = cloud_mask(arr, config.convention)
+    record["cloud_fraction"] = (
+        round(float(clouds.mean()), 6) if clouds is not None else None
+    )
     record["valid_fraction"] = round(float(mask.mean()), 6)
     return record
 

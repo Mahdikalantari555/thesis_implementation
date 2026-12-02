@@ -39,6 +39,7 @@ from .indices import (  # noqa: F401
     MissingBandError,
     available_indices,
     compute_index,
+    compute_index_unclipped,
     index_definitions,
 )
 from .spatial import (  # noqa: F401

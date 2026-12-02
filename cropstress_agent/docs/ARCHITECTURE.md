@@ -73,8 +73,11 @@
    **GeoMemory** immediately (field, geometry, date, type, score, confidence, sources).
    The investigation record persists the **dataset provenance** (provider, root,
    dataset_id, scene count, real synthetic flag) at creation time.
-4. **Evidence evaluator** scores coverage of required evidence classes
-   (detection / regions / temporal / spatial / visual / memory) → verdict + confidence.
+4. **Evidence evaluator** reports `trace_completeness` for the required execution
+   classes (detection / regions / temporal / spatial / visual / memory). Re-reading
+   the provider or anomaly engine never counts as corroboration: without an explicit
+   independent agronomic source the verdict remains `partial_evidence` and names the
+   independence gap.
 5. **Report generator** assembles the structured report from the *persisted* trace —
    numbers only ever come from local tool results — plus Markdown export.
    Disclaimers and narratives branch on the recorded provenance (synthetic demo vs
@@ -112,11 +115,13 @@ scene bands (windowed, calibrated, QA-masked per convention)
   → 8 px patch grid (median/quantiles, valid/qa/field fractions)
   → per-field robust normalization (median/MAD) for spectral features
   → methods: robust_zscore · isolation_forest · lof · robust_mahalanobis
-             temporal_deviation (seasonal-median removed) · spatial_deviation (ring z)
+             temporal_deviation (causal expanding past-only median/MAD;
+             QA-clear prior dates only) · spatial_deviation (ring z)
   → percentile ranks → agreement voting (z-gate + spectral agreement, temporal path)
   → connected components → regions (area, score, support, geometry)
   → tracklets across dates (IoU matching) → persistence, trend slope
-  → anomaly TYPES: persistent / temporal-growth / spatial / spectral / uncertain
+  → anomaly TYPES: persistent / NDVI trend deviation / spatial / spectral / uncertain
+    (`temporal_growth_anomaly` remains a deprecated read alias for old reports)
   → confidence = f(method agreement, score, persistence)
   → disk cache keyed on manifest fingerprint
 ```
@@ -135,12 +140,18 @@ declared; field annotations never propagate to pixels).
 
 Design rules that are load-bearing (do not regress):
 
-- QA validity comes from the **provider's convention-aware masks**
-  (`qa_valid_mask` / `qa_water_mask`) — never raw QA-value equality checks in the engine;
+- QA validity comes from the **provider's convention-aware masks and summary**
+  (`qa_valid_mask`, `qa_water_mask`, `qa_summary`) — never raw QA-value equality
+  checks or manifest-default 0% cloud in the engine; missing QA is `unknown` and
+  excluded from temporal scoring;
 - field coverage gate uses a **boolean** field mask (`field_frac ≥ 0.95`) — block-means
   over index-valued masks admit edge/background mixtures;
 - spectral methods run on **per-field normalized** features;
-- temporal context removes the per-date cross-patch median (seasonal inflation);
+- temporal context is causal: date D uses only QA-clear dates before D, excludes D
+  from its own baseline, and reports an absent score until historical spread is estimable;
+- NDVI track slopes are fitted only inside regions already selected as anomalous and
+  are disclosed as post-selection descriptive statistics, never independent evidence,
+  a phenological-phase estimate, or a crop-stress diagnosis;
 - the standalone spatial path is *reported* but not used for flagging (texture FPs);
 - flag rule: `z ≥ 4.5 & spectral agreement ≥ 2`, or temporal rank ≥ 0.975 with z-gate.
 
@@ -157,19 +168,31 @@ API always mark weather as **reanalysis, not field measurements**.
 
 ## Pixel export (scientific contract)
 
-`GET /api/export/pixels` writes CSV + a `.provenance.json` sidecar:
+`GET /api/export/pixels` writes CSV + a `.provenance.json` sidecar. Its ordered
+schema is:
 
-- coordinates from the exact affine transform (row/col, x/y, lon/lat, CRS);
-- calibrated bands, registry indices (computed vs file source recorded), decoded QA
-  (flags + confidence for Landsat C2, class for categorical conventions), validity;
-- patch-granularity detection evidence (ensemble/support ranks, per-method ranks);
-- `label` is **null unless an expert annotation exists** — pixel annotations take
-  precedence over field annotations (`label_source = expert_pixel | expert_field`),
-  ranked reviewed > submitted > draft; the old percentile-based
-  healthy/low_stress/high_stress labeling is **removed** (breaking change);
-- chunked windowed reads (65 536 rows-major), `max_pixels` with explicit
-  `truncated` + exported extent reporting; dataset/scene/calibration/QA/index/
-  detection/annotation provenance blocks with dataset & feature versions.
+1. `field_id, date, row, col, x, y, lon, lat, crs` (`x`/`y` are in the source CRS;
+   `lon`/`lat` are WGS84);
+2. calibrated bands `blue, green, red, nir, swir1, swir2, lst`;
+3. registry indices `ndvi, savi, ndmi, ndwi, evi, msi`;
+4. `qa_raw, observation_valid`, followed by convention-specific decoded QA fields;
+5. optional patch-granularity detection evidence (ensemble/support and per-method
+   rank columns); and
+6. `label, label_source, label_confidence, annotation_id`.
+
+The sidecar repeats the exact realized list in `provenance.export.columns`.
+Coordinates come from the exact affine transform. Index provenance distinguishes
+computed from file-backed values, and decoded QA includes Landsat C2 flags and
+confidence fields (or the categorical class for the applicable convention).
+`label` and `label_source` are **empty unless an expert annotation exists**. Pixel
+annotations take precedence over field annotations
+(`label_source = expert_pixel | expert_field`), ranked reviewed > submitted > draft;
+the API never derives labels from detection scores or NDVI percentiles. The old
+percentile-based healthy/low_stress/high_stress labeling is removed. The exporter
+uses chunked windowed reads (65 536 rows, row-major) and reports `max_pixels`,
+`truncated`, and the exported extent explicitly. Its provenance blocks cover the
+dataset, scene, calibration, QA, indices, detection, annotations, and dataset/feature
+versions.
 
 ## Safety properties
 

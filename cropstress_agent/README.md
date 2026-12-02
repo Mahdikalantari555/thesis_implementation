@@ -81,14 +81,24 @@ entry to `INDEX_REGISTRY`.
 
 ```bash
 curl "http://localhost:8000/api/export/pixels?date=2013-03-30&field_id=1&max_pixels=2000"
-# -> JSON with class counts + download_url
+# -> JSON export metadata with download_url and the complete provenance record
 curl -o pixels.csv "http://localhost:8000/api/exports/pixels_<...>.csv"
 ```
 
-Columns: `field_id, date, row, col, easting, northing, crs, blue, green, red, nir,
-swir1, swir2, thermal, qa, ndvi, savi, ndmi, ndwi, anomaly_score, confidence, label`.
-Labels (`healthy / low_stress / high_stress / uncertain`) are **heuristic**
-(scene NDVI-deviation percentiles p50/p90; non-finite → `uncertain`), not ground truth.
+The ordered CSV schema starts with
+`field_id, date, row, col, x, y, lon, lat, crs`; `x`/`y` retain the scene CRS and
+`lon`/`lat` are WGS84 coordinates derived from the exact affine transform. They are
+followed by calibrated bands (`blue, green, red, nir, swir1, swir2, lst`), registry
+indices (`ndvi, savi, ndmi, ndwi, evi, msi`), `qa_raw, observation_valid`,
+provider-specific decoded QA columns, optional patch-level detection-rank columns,
+and finally `label, label_source, label_confidence, annotation_id`. The complete
+column list for a particular export is also recorded in
+`provenance.export.columns`.
+
+`label` and `label_source` are empty unless an expert annotation matches the pixel;
+when present, `label_source` is `expert_pixel` or `expert_field`. Detection scores
+never create a class or label, and the endpoint does not emit percentile-derived
+`healthy`, `low_stress`, `high_stress`, or `uncertain` classes.
 
 ---
 

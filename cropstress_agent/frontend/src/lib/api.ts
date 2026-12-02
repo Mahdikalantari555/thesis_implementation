@@ -141,7 +141,8 @@ export const STATUS_COLORS: Record<string, string> = {
 
 export const TYPE_COLORS: Record<string, string> = {
   spectral_anomaly: '#fbbf24',
-  temporal_growth_anomaly: '#f472b6',
+  ndvi_trend_deviation: '#f472b6',
+  temporal_growth_anomaly: '#f472b6', // deprecated report alias
   spatial_anomaly: '#a78bfa',
   persistent_anomaly: '#fb7185',
   uncertain_observation: '#94a3b8'
@@ -149,7 +150,8 @@ export const TYPE_COLORS: Record<string, string> = {
 
 export const TYPE_LABELS: Record<string, string> = {
   spectral_anomaly: 'Spectral',
-  temporal_growth_anomaly: 'Temporal growth',
+  ndvi_trend_deviation: 'NDVI trend deviation',
+  temporal_growth_anomaly: 'NDVI trend deviation', // deprecated report alias
   spatial_anomaly: 'Spatial',
   persistent_anomaly: 'Persistent',
   uncertain_observation: 'Uncertain'

@@ -69,10 +69,13 @@ class RunResult:
 
 
 class EvidenceEvaluator:
-    """Decides whether collected observations support conclusions.
+    """Audit workflow completeness without mistaking it for corroboration.
 
-    Produces an auditable evaluation (coverage + corroboration), never a
-    hidden chain-of-thought.
+    Successful agent tools establish that the requested trace was executed. They
+    do *not* become independent evidence merely because several views of the same
+    provider/engine output were read. A corroborated verdict requires an explicit
+    source record marked independent of detection (for example an expert field
+    annotation or agronomic observation).
     """
 
     REQUIRED = {
@@ -83,20 +86,60 @@ class EvidenceEvaluator:
         "review_history": ["memory", "regions"],
         "general_survey": ["detection", "regions", "visual"],
     }
+    DEPENDENT_SOURCE_TYPES = {
+        "configured_provider",
+        "detection_engine",
+        "rendered_engine_output",
+        "agent_memory",
+    }
+
+    @classmethod
+    def _independent_sources(cls, trace: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+        """Return explicit, auditable sources independent of detector output."""
+        found: List[Dict[str, str]] = []
+
+        def add(candidate: Any) -> None:
+            if not isinstance(candidate, dict):
+                return
+            source_type = str(candidate.get("type") or candidate.get("source_type") or "").strip()
+            name = str(candidate.get("name") or candidate.get("source") or "").strip()
+            if (
+                candidate.get("independent_of_detection") is not True
+                or not name
+                or source_type in cls.DEPENDENT_SOURCE_TYPES
+            ):
+                return
+            record = {"name": name, "type": source_type or "independent_observation"}
+            if record not in found:
+                found.append(record)
+
+        for step in trace:
+            add(step.get("evidence_source"))
+            for candidate in step.get("independent_evidence_sources") or []:
+                add(candidate)
+            result = step.get("result")
+            if isinstance(result, dict):
+                add(result.get("evidence_source"))
+                for candidate in result.get("independent_evidence_sources") or []:
+                    add(candidate)
+        return found
 
     def evaluate(self, intent: str, trace: List[Dict[str, Any]]) -> Dict[str, Any]:
         kinds = set()
         tool_ok = 0
         tool_fail = 0
-        for s in trace:
-            if s.get("kind") != "tool":
-                if s.get("kind") == "memory":
+        for step in trace:
+            if step.get("kind") != "tool":
+                if step.get("kind") == "memory" and step.get("ok"):
                     kinds.add("memory")
+                    tool_ok += 1
+                elif step.get("kind") == "memory":
+                    tool_fail += 1
                 continue
-            if s.get("ok"):
+            if step.get("ok"):
                 tool_ok += 1
-                tool = s.get("tool")
-                if tool in ("run_anomaly_detection",):
+                tool = step.get("tool")
+                if tool == "run_anomaly_detection":
                     kinds.add("detection")
                 elif tool == "extract_anomaly_regions":
                     kinds.add("regions")
@@ -110,32 +153,65 @@ class EvidenceEvaluator:
                     kinds.add("report")
             else:
                 tool_fail += 1
+
         required = self.REQUIRED.get(intent, self.REQUIRED["general_survey"])
-        covered = [r for r in required if r in kinds]
-        missing = [r for r in required if r not in kinds]
-        coverage = len(covered) / max(1, len(required))
-        confidence = round(min(0.95, 0.25 + 0.6 * coverage + (0.1 if not missing else 0.0)), 3)
+        covered = [item for item in required if item in kinds]
+        missing = [item for item in required if item not in kinds]
+        trace_completeness = len(covered) / max(1, len(required))
+        independent_sources = self._independent_sources(trace)
+        has_independent_evidence = bool(independent_sources)
+        trace_ready = trace_completeness >= 0.75 and tool_ok >= 3
+
+        if trace_ready and has_independent_evidence:
+            verdict = "corroborated_evidence"
+        elif tool_ok >= 1:
+            verdict = "partial_evidence"
+        else:
+            verdict = "insufficient_evidence"
+
+        # Confidence describes this workflow verdict only. Without an independent
+        # source it is capped below a corroborated level, regardless of tool count.
+        confidence_cap = 0.9 if has_independent_evidence else 0.65
+        confidence = min(
+            confidence_cap,
+            0.15 + 0.45 * trace_completeness + (0.2 if has_independent_evidence else 0.0),
+        )
         if tool_fail and not tool_ok:
             confidence = 0.1
-        verdict = (
-            "sufficient_evidence"
-            if coverage >= 0.75 and tool_ok >= 3
-            else "partial_evidence"
-            if tool_ok >= 1
-            else "insufficient_evidence"
+        confidence = round(confidence, 3)
+
+        independence_gap = None
+        if not has_independent_evidence:
+            independence_gap = (
+                "No independent agronomic evidence was supplied; successful evidence steps "
+                "re-read the configured provider, anomaly engine, rendered engine output, or agent memory."
+            )
+
+        summary = (
+            f"Trace completeness {len(covered)}/{len(required)} "
+            f"({trace_completeness:.3f}); verdict {verdict}."
         )
+        if independence_gap:
+            summary += f" Independence gap: {independence_gap}"
+        else:
+            summary += " Independent sources: " + ", ".join(
+                source["name"] for source in independent_sources
+            ) + "."
+
         return {
             "verdict": verdict,
             "confidence": confidence,
-            "coverage": round(coverage, 3),
+            "confidence_scope": "workflow_evidence_evaluation_not_model_accuracy",
+            "trace_completeness": round(trace_completeness, 3),
             "covered": covered,
             "missing": missing,
             "tool_calls_ok": tool_ok,
             "tool_calls_failed": tool_fail,
-            "summary": (
-                f"Evidence {verdict.replace('_', ' ')}: covered {len(covered)}/{len(required)} "
-                f"evidence classes ({', '.join(covered) or 'none'})."
-            ),
+            "independent_evidence_sources": independent_sources,
+            "independence_gap": independence_gap,
+            "corroborated": verdict == "corroborated_evidence",
+            "l4_validated": False,
+            "summary": summary,
         }
 
 

@@ -13,6 +13,12 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from ..detection.models import (
+    NDVI_TREND_DEVIATION,
+    TREND_SELECTION_DISCLOSURE,
+    canonical_anomaly_type,
+    deprecated_aliases_for,
+)
 from ..logging_conf import get_logger
 
 logger = get_logger("agent.report")
@@ -52,7 +58,7 @@ class ReportGenerator:
 
         trace = inv.get("trace") or []
         plan = inv.get("plan") or {}
-        evidence = inv.get("evidence") or []
+        evidence = inv.get("evidence") or {}
         observations = [s for s in trace if s.get("kind") == "tool" and s.get("ok")]
         errors = [s for s in trace if s.get("kind") == "tool" and not s.get("ok")]
 
@@ -90,17 +96,32 @@ class ReportGenerator:
                 for r in res.get("regions") or []:
                     if r.get("field_id"):
                         fields_used.add(r["field_id"])
+                    anomaly_type = canonical_anomaly_type(
+                        r.get("anomaly_type") or "uncertain_observation"
+                    )
+                    aliases = r.get("deprecated_anomaly_type_aliases")
+                    if aliases is None:
+                        aliases = deprecated_aliases_for(anomaly_type)
+                    selection_disclosure = r.get("trend_selection_disclosure")
+                    stats = r.get("stats") or {}
+                    if selection_disclosure is None and (
+                        "track_trend_slope_per_day" in stats
+                        or anomaly_type == NDVI_TREND_DEVIATION
+                    ):
+                        selection_disclosure = TREND_SELECTION_DISCLOSURE
                     regions.append(
                         {
                             "id": r.get("id"),
                             "date": r.get("date"),
                             "field_id": r.get("field_id"),
-                            "anomaly_type": r.get("anomaly_type"),
+                            "anomaly_type": anomaly_type,
+                            "deprecated_anomaly_type_aliases": aliases,
                             "score": r.get("score"),
                             "confidence": r.get("confidence"),
                             "persistence": r.get("persistence"),
                             "area_ha": r.get("area_ha"),
                             "track_id": r.get("track_id"),
+                            "trend_selection_disclosure": selection_disclosure,
                             "notes": r.get("notes"),
                         }
                     )
@@ -118,7 +139,9 @@ class ReportGenerator:
                         "date": b.get("date"),
                         "field_id": b.get("field_id"),
                         "panels": [p.get("file") for p in b.get("panels") or []],
-                        "synthetic": b.get("synthetic", True),
+                        # Missing bundle provenance remains unknown; never
+                        # relabel a historical/foreign bundle as synthetic.
+                        "synthetic": b.get("synthetic"),
                     }
                 )
             elif tool == "inspect_image_with_vision":
@@ -168,6 +191,8 @@ class ReportGenerator:
             )
         if errors:
             uncertainties.append(f"{len(errors)} tool call(s) failed during the run (see trace).")
+        if isinstance(evidence, dict) and evidence.get("independence_gap"):
+            uncertainties.append(str(evidence["independence_gap"]))
         uncertainties.append(
             "Unsupervised detection finds statistical deviations only — it cannot identify causes."
         )
@@ -221,6 +246,9 @@ class ReportGenerator:
                 "robust_zscore", "isolation_forest", "local_outlier_factor",
                 "robust_mahalanobis", "temporal_deviation", "spatial_deviation",
             ],
+            "methodology_disclosures": {
+                "trend_slope_selection": TREND_SELECTION_DISCLOSURE,
+            },
             "regions": regions,
             "statistics": statistics,
             "temporal_evidence": temporal_evidence,
@@ -229,6 +257,7 @@ class ReportGenerator:
             "vision_observations": vision_observations,
             "memory_comparison": comparisons,
             "memory_records_written": len(memory_rows),
+            "evidence_evaluation": evidence if isinstance(evidence, dict) else {},
             "uncertainty": uncertainties,
             "possible_explanations": explanations,
             "recommendations": recommendations,
@@ -275,13 +304,18 @@ class ReportGenerator:
                     "confidence": "medium-high",
                 }
             )
-        if by_type.get("temporal_growth_anomaly"):
+        if by_type.get(NDVI_TREND_DEVIATION):
             out.append(
                 {
-                    "hypothesis": "Declining vegetation trajectory relative to the field's own profile.",
-                    "support": "Negative trend in NDVI delta vs field baseline over recent dates.",
-                    "against": "Could also reflect normal senescence timing differences between "
-                               "field sections; no cause is asserted.",
+                    "hypothesis": "NDVI magnitude/trend deviation relative to the field baseline.",
+                    "support": (
+                        "A negative NDVI-delta slope was measured within a region already "
+                        "selected by anomaly detection; it is not independent evidence."
+                    ),
+                    "against": (
+                        "This post-selection statistic is not a verified phenological-phase "
+                        "estimate or crop-stress diagnosis and does not identify a cause."
+                    ),
                     "confidence": "medium",
                 }
             )
@@ -408,6 +442,18 @@ class ReportGenerator:
         A("")
         A(f"- Agent tools executed: {', '.join(report.get('methods') or [])}")
         A(f"- Detection ensemble: {', '.join(report.get('detection_methods') or [])}")
+        trend_disclosure = (report.get("methodology_disclosures") or {}).get(
+            "trend_slope_selection"
+        )
+        if trend_disclosure:
+            A(f"- Trend-slope selection: {trend_disclosure}")
+        evaluation = report.get("evidence_evaluation") or {}
+        if evaluation:
+            A(f"- Evidence verdict: `{evaluation.get('verdict')}` · trace completeness: "
+              f"{evaluation.get('trace_completeness')} · independent sources: "
+              f"{len(evaluation.get('independent_evidence_sources') or [])}")
+            if evaluation.get("independence_gap"):
+                A(f"- Independence gap: {evaluation.get('independence_gap')}")
         A("")
         A("## 3. Anomaly regions")
         A("")

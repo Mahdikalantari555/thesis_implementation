@@ -139,10 +139,10 @@
       </div>
       <div class="panel p-3">
         <div class="text-[10px] uppercase tracking-wider text-dim">{$t('console.evidence')}</div>
-        <div class="text-lg font-semibold">{result.evidence?.verdict?.replace('_', ' ') || '—'}</div>
-        <div class="text-[11px] text-dim">{$t('console.confidenceCoverage', {
-            confidence: fmt(result.evidence?.confidence, 2),
-            coverage: fmt((result.evidence?.coverage || 0) * 100, 0)
+        <div class="text-lg font-semibold">{result.evidence?.verdict?.replaceAll('_', ' ') || '—'}</div>
+        <div class="text-[11px] text-dim">{$t('console.traceCompleteness', {
+            completeness: fmt((result.evidence?.trace_completeness || 0) * 100, 0),
+            sources: (result.evidence?.independent_evidence_sources || []).length
           })}</div>
       </div>
       <div class="panel p-3">
@@ -198,6 +198,9 @@
               {:else if step.kind === 'evaluation'}
                 <div class="text-sm font-medium">{$t('console.evidenceEvaluation', { verdict: step.evaluation.verdict })}</div>
                 <div class="text-sm mt-1">{step.reasoning_summary}</div>
+                {#if step.evaluation.independence_gap}
+                  <div class="text-[11px] text-warn mt-1">{step.evaluation.independence_gap}</div>
+                {/if}
                 <div class="flex gap-1.5 mt-1.5 flex-wrap">
                   {#each step.evaluation.covered as c}
                     <span class="chip bg-accent/10 text-accent border border-accent/30">{c}</span>
@@ -301,7 +304,13 @@
               <span class="font-mono text-sm">{b.bundle_id}</span>
               <span class="text-dim text-xs ms-2">{b.date} · {b.field_id || $t('common.none')}</span>
             </div>
-            <span class="chip bg-warn/10 text-warn border border-warn/30">{$t('common.synthetic')}</span>
+            {#if b.synthetic === true}
+              <span class="chip bg-warn/10 text-warn border border-warn/30">{$t('common.synthetic')}</span>
+            {:else if b.synthetic === false}
+              <span class="chip bg-accent/10 text-accent border border-accent/30">{$t('common.real')}</span>
+            {:else}
+              <span class="chip bg-panel2 text-dim border border-border">{$t('common.unknown')}</span>
+            {/if}
           </div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
             {#each b.panels || [] as p}

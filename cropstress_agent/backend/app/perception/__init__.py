@@ -103,7 +103,8 @@ ANOMALY_LUT = _linear_ramp(
 
 TYPE_COLORS = {
     "spectral_anomaly": (251, 191, 36),
-    "temporal_growth_anomaly": (244, 114, 182),
+    "ndvi_trend_deviation": (244, 114, 182),
+    "temporal_growth_anomaly": (244, 114, 182),  # deprecated report alias
     "spatial_anomaly": (167, 139, 250),
     "persistent_anomaly": (251, 113, 133),
     "uncertain_observation": (148, 163, 184),

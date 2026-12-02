@@ -3,6 +3,7 @@
   import MapView from '$lib/components/MapView.svelte';
   import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
   import { locale, t, msg, dynamicKey } from '$lib/i18n';
+  import { providerProvenance } from '$lib/provider';
 
   const LAYERS = [
     { id: 'rgb', key: 'layers.rgb' },
@@ -13,7 +14,7 @@
     { id: 'anomaly', key: 'layers.anomalyShort' }
   ] as const;
 
-  const TYPES = ['spectral_anomaly', 'temporal_growth_anomaly', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
+  const TYPES = ['spectral_anomaly', 'ndvi_trend_deviation', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
 
   let scenes: any[] = [];
   let fields: any[] = [];
@@ -355,6 +356,13 @@
           {/each}
         </div>
         <div class="text-[10px] text-dim mt-3 leading-relaxed border-t border-border pt-2">
+          {#if $providerProvenance === 'synthetic'}
+            {$t('workspace.syntheticDataNote')}
+          {:else if $providerProvenance === 'real'}
+            {$t('workspace.realDataNote')}
+          {:else}
+            {$t('workspace.unknownDataNote')}
+          {/if}
           {$t('workspace.unsupervisedNote')}
         </div>
       </div>

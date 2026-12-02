@@ -10,6 +10,7 @@
     hydrateLocale,
     type Locale
   } from '$lib/i18n';
+  import { health, providerProvenance, refreshHealth } from '$lib/provider';
 
   // Main navigation (source-request §11): Expert Inspection is the primary
   // workspace; secondary items preserve existing functionality. Labels are
@@ -30,22 +31,15 @@
     { href: '/settings', key: 'nav.settings', icon: '⚙' }
   ];
 
-  let health: any = null;
   let mounted = false;
 
-  async function loadHealth() {
-    try {
-      const res = await fetch('/api/health');
-      health = await res.json();
-    } catch { health = { status: 'offline' }; }
-  }
   onMount(() => {
     // app.html already applied the stored locale before first paint; this
     // rehydrates the Svelte store and keeps lang/dir reactive afterwards.
     hydrateLocale();
     mounted = true;
-    loadHealth();
-    const interval = setInterval(loadHealth, 30000);
+    refreshHealth();
+    const interval = setInterval(refreshHealth, 30000);
     return () => clearInterval(interval);
   });
 
@@ -60,9 +54,13 @@
     setLocale((e.currentTarget as HTMLSelectElement).value as Locale);
   }
 
-  // Honest provenance: the banner follows the ACTUAL provider, never a
-  // hardcoded claim (openspec scientific-validation-expert-review §8).
-  $: synthetic = health?.provider?.synthetic;
+  // Honest provenance: every route follows the same runtime health response;
+  // missing or malformed provider metadata remains explicitly unknown.
+  $: synthetic = $providerProvenance === 'synthetic'
+    ? true
+    : $providerProvenance === 'real'
+      ? false
+      : undefined;
 </script>
 
 <div class="min-h-screen flex flex-col">
@@ -84,19 +82,19 @@
         {/if}
       </div>
       <div class="flex items-center gap-3 text-xs text-dim font-mono">
-        {#if health}
+        {#if $health}
           <span class="hidden lg:flex items-center gap-1.5">
-            <span class="inline-block w-2 h-2 rounded-full {health.status === 'ok' ? 'bg-accent' : 'bg-warn'}"></span>
-            {health.status === 'ok' ? $t('health.ok') : $t('health.offline')}
+            <span class="inline-block w-2 h-2 rounded-full {$health.status === 'ok' ? 'bg-accent' : 'bg-warn'}"></span>
+            {$health.status === 'ok' ? $t('health.ok') : $t('health.offline')}
           </span>
-          <span class="hidden xl:inline">{$t('health.provider', { name: health.provider?.name || '—' })}</span>
+          <span class="hidden xl:inline">{$t('health.provider', { name: $health.provider?.name || '—' })}</span>
           <span class="hidden xl:inline">
-            {health.llm?.configured
-              ? $t('health.llm', { model: health.llm.model })
+            {$health.llm?.configured
+              ? $t('health.llm', { model: $health.llm.model || '—' })
               : $t('health.llmOffline')}
           </span>
           <span class="hidden 2xl:inline">
-            {$t('health.vision', { state: health.vision_enabled ? $t('health.visionOn') : $t('health.visionFallback') })}
+            {$t('health.vision', { state: $health.vision_enabled ? $t('health.visionOn') : $t('health.visionFallback') })}
           </span>
         {/if}
         <label class="flex items-center gap-1.5">
