@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+  import { t, locale } from '$lib/i18n';
+  import { fieldBoundariesVisible } from '$lib/components/mapUiState';
   const dispatch = createEventDispatcher();
   export let date = '';
   export let layer = 'ndvi';
@@ -308,6 +310,11 @@
     if (f && fieldsGeo) f.setData(fieldsGeo);
     const a: any = map.getSource('anomalies');
     if (a && anomaliesGeo) a.setData(anomaliesGeo);
+    for (const id of ['field-fill', 'field-line']) {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, 'visibility', $fieldBoundariesVisible ? 'visible' : 'none');
+      }
+    }
     // highlight selected field
     if (map.getLayer('field-line')) {
       map.setPaintProperty('field-line', 'line-color', [
@@ -322,7 +329,7 @@
     }
   }
 
-  $: if (map && ready) syncAll(), date, layer, fieldsGeo, anomaliesGeo, selectedField;
+  $: if (map && ready) syncAll(), date, layer, fieldsGeo, anomaliesGeo, selectedField, $fieldBoundariesVisible;
 
   // Re-frame when the scene extent arrives (async metadata load) or changes.
   $: if (map && ready && (sceneBounds || fieldsGeo || anomaliesGeo)) applyBounds();
@@ -338,7 +345,20 @@
   }
 </script>
 
-<div bind:this={container} class="map-host absolute inset-0 rounded-lg overflow-hidden"></div>
+<div class="map-shell absolute inset-0 rounded-lg overflow-hidden">
+  <div bind:this={container} class="map-host absolute inset-0"></div>
+  <button
+    type="button"
+    class="field-boundary-toggle absolute bottom-12 end-3 z-10 rounded border border-border bg-panel/95 px-3 py-2 text-xs text-txt shadow-lg hover:border-accent focus:outline-none focus:ring-2 focus:ring-accent"
+    dir={$locale === 'fa' ? 'rtl' : 'ltr'}
+    aria-pressed={$fieldBoundariesVisible}
+    aria-label={$fieldBoundariesVisible ? $t('map.hideFieldBoundaries') : $t('map.showFieldBoundaries')}
+    title={$fieldBoundariesVisible ? $t('map.hideFieldBoundaries') : $t('map.showFieldBoundaries')}
+    on:click={() => fieldBoundariesVisible.update((visible) => !visible)}
+  >
+    {$fieldBoundariesVisible ? $t('map.hideFieldBoundaries') : $t('map.showFieldBoundaries')}
+  </button>
+</div>
 
 <style>
   /* maplibre-gl.css sets .maplibregl-map { position: relative } — beat it */
