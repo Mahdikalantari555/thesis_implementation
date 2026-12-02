@@ -84,6 +84,27 @@ class AgentServices:
         """Precompute anomaly regions (blocking, idempotent, cached)."""
         self.ctx.engine.warm()
 
+    def apply_settings(self, new_settings: Settings) -> None:
+        """Apply validated runtime settings to the live process.
+
+        LLM and vision credentials take effect immediately; the data provider
+        and path settings still need a restart because open handles are cached.
+        """
+        for key, value in vars(new_settings).items():
+            setattr(self.settings, key, value)
+        if self._ctx is None:
+            return
+        from ..llm import LLMClient
+        from .vision import VisionService
+
+        self.ctx.llm = LLMClient(self.settings)
+        report_gen = getattr(self.ctx, "report_generator", None)
+        if report_gen is not None:
+            report_gen.llm = self.ctx.llm
+        self.ctx.vision = VisionService(
+            self.settings, evidence_dir=self.settings.evidence_dir
+        )
+
 
 _services: Optional[AgentServices] = None
 

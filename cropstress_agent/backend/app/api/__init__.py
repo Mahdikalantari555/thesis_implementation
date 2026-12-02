@@ -154,6 +154,24 @@ def _tile_to_lonlat(x: float, y: float, z: int) -> tuple:
     return lon, lat
 
 
+# Web Mercator sphere half-width in metres (EPSG:3857).
+_WEB_MERCATOR_HALF = math.pi * 6378137.0
+_TILE_SIZE = 256
+
+
+def _tile_webmercator_bounds(z: int, x: int, y: int) -> tuple:
+    """EPSG:3857 (xmin, ymin, xmax, ymax) of an XYZ tile.
+
+    Used by the raster tile renderer so a tile is sampled from the *real*
+    georeferenced scene, not from a rubber-sheet stretch of its native grid.
+    """
+    n = 2 ** z
+    res = 2 * _WEB_MERCATOR_HALF / n / _TILE_SIZE
+    xmin = -_WEB_MERCATOR_HALF + x * _TILE_SIZE * res
+    ymax = _WEB_MERCATOR_HALF - y * _TILE_SIZE * res
+    return xmin, ymax - _TILE_SIZE * res, xmin + _TILE_SIZE * res, ymax
+
+
 def _clip(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
@@ -1957,6 +1975,10 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         applied, rejected = {}, []
         for k, v in body.values.items():
             if k in allowed:
+                # The Settings form receives redacted (empty) secrets; an
+                # empty value means "keep the stored one", not "erase it".
+                if k in ("llm_api_key", "vision_api_key") and not v:
+                    continue
                 applied[k] = v
             else:
                 rejected.append(k)
@@ -1969,12 +1991,29 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             if problems:
                 raise HTTPException(400, {"validation": problems})
             _persist_settings(memory(), applied)
+            # Apply now — LLM/vision credentials need no restart.
+            services.apply_settings(new_settings)
         return {"applied": applied, "rejected": rejected,
-                "note": "Runtime settings are persisted; restart the server to rebuild providers."}
+                "note": "Applied now; restart only to rebuild the data provider or change paths."}
 
     @app.post("/api/settings/test-llm")
-    def test_llm() -> Dict[str, Any]:
-        llm = services.ctx.llm
+    def test_llm(body: Optional[SettingsPut] = None) -> Dict[str, Any]:
+        # Test the values currently in the form, not the client cached at boot.
+        from ..llm import LLMClient
+
+        values = dict((body.values if body else {}) or {})
+        values = {
+            k: v for k, v in values.items()
+            if v is not None and not (k in ("llm_api_key", "vision_api_key") and not v)
+        }
+        try:
+            test_settings = settings.overlay(values) if values else settings
+            problems = test_settings.validate()
+            if problems:
+                return {"ok": False, "error": "; ".join(problems)[:400]}
+            llm = LLMClient(test_settings)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:400]}
         if not llm.configured:
             return {"ok": False, "message": "LLM not configured (offline mode is fully supported)."}
         try:
@@ -2050,67 +2089,90 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
 
 
 def _render_tile(services, layer: str, date: str, z: int, x: int, y: int) -> bytes:
-    from PIL import Image
+    """Render an XYZ tile from the scene truly reprojected to EPSG:3857.
+
+    The previous implementation linearly stretched the native (rotated UTM)
+    image into an axis-aligned WGS84 bounding box. That is a rubber-sheet
+    approximation: field polygons (EPSG:4326) and the raster disagree by up to
+    ~180 m at scene corners. Reprojecting the georeferenced layer through a
+    ``WarpedVRT`` and sampling each tile from its real Web Mercator footprint
+    keeps the overlay aligned with the vector layers.
+    """
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.transform import Affine
+    from rasterio.vrt import WarpedVRT
+    from rasterio.windows import Window
 
     prov = services.ctx.provider
     scene = prov.get_scene(date)
-    west, south, east, north = scene.raster.bounds          # scene CRS (e.g. UTM)
-    src_crs = scene.raster.crs or "EPSG:4326"
+    meta = scene.raster
+    if meta is None:
+        raise ValueError(f"scene {date} has no reference raster")
 
-    # Reproject scene bounds to WGS84 lon/lat so Web Mercator tile math is
-    # correct. This uses the same helper as the scene metadata payload: if the
-    # CRS cannot be read we must not silently treat metres as degrees.
-    wgs84, reason = wgs84_bounds((west, south, east, north), src_crs)
-    if wgs84 is None:
-        raise ValueError(f"cannot place scene {date} in WGS84 tile space: {reason}")
-    lon_w, lat_s, lon_e, lat_n = wgs84
-
-    # tile bounds in lon/lat
-    lon0, lat0 = _tile_to_lonlat(x, y, z)          # NW corner
-    lon1, lat1 = _tile_to_lonlat(x + 1, y + 1, z)  # SE corner (lat1 < lat0)
-
-    # skip tiles fully outside the scene (blank).
-    if lon1 <= lon_w or lon0 >= lon_e or lat1 >= lat_n or lat0 <= lat_s:
-        return _blank_tile()
-
-    # convert scene bounds to global tile pixel space at this zoom
-    gx0, gy0 = _lonlat_to_tile(lon_w, lat_n, z)
-    gx1, gy1 = _lonlat_to_tile(lon_e, lat_s, z)
-    canvas_w = max(1e-9, (gx1 - gx0) * 256.0)
-    canvas_h = max(1e-9, (gy1 - gy0) * 256.0)
-
-    # render scene layer once (cached at full res) then crop into tile space
+    # Render the layer in the scene's native grid (the grid of its bands).
     layer_png = _scene_layer_png(services, layer, date)
-    img = Image.open(io.BytesIO(layer_png)).convert("RGB")
-    sx = img.width / canvas_w   # image pixels per tile-canvas pixel (x)
-    sy = img.height / canvas_h  # image pixels per tile-canvas pixel (y)
+    rgb = np.asarray(Image.open(io.BytesIO(layer_png)).convert("RGB"))
+    if rgb.ndim != 3 or rgb.shape[2] != 3:
+        raise ValueError(f"layer {layer} for {date} did not render to an RGB image")
+    if (rgb.shape[1], rgb.shape[0]) != (meta.width, meta.height):
+        # Defensive: the renderer may have downsampled a very large scene.
+        rgb = np.asarray(
+            Image.fromarray(rgb).resize((meta.width, meta.height), Image.Resampling.BILINEAR)
+        )
 
-    # crop region of virtual canvas for this tile
-    vx0 = (x - gx0) * 256.0
-    vy0 = (y - gy0) * 256.0
-    box = (vx0 * sx, vy0 * sy, (vx0 + 256) * sx, (vy0 + 256) * sy)
-    # intersect with the rendered scene image (edge tiles are partial)
-    ix0 = max(0, int(math.floor(box[0])))
-    iy0 = max(0, int(math.floor(box[1])))
-    ix1 = min(img.width, int(math.ceil(box[2])))
-    iy1 = min(img.height, int(math.ceil(box[3])))
-    if ix1 <= ix0 or iy1 <= iy0:
-        return _blank_tile()
-    crop = img.crop((ix0, iy0, ix1, iy1))
-    # The crop is in full-resolution scene-image pixels, while ``tile`` is in
-    # XYZ tile pixels. Resize back to tile scale before pasting; otherwise
-    # high zooms (sx/sy < 1) leave transparent gaps between adjacent tile
-    # content. The fractional tile-space offset is retained for edge tiles.
-    tile_w = max(1, int(round((ix1 - ix0) / sx)))
-    tile_h = max(1, int(round((iy1 - iy0) / sy)))
-    if crop.size != (tile_w, tile_h):
-        crop = crop.resize((tile_w, tile_h), resample=Image.Resampling.BILINEAR)
-    tx = int(round(ix0 / sx - vx0))
-    ty = int(round(iy0 / sy - vy0))
-    # Transparent canvas so partial edge tiles never paint an opaque frame
-    # outside the scene that would hide the basemap.
-    tile = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-    tile.paste(crop, (tx, ty))
+    xmin, ymin, xmax, ymax = _tile_webmercator_bounds(z, x, y)
+    tile = Image.new("RGBA", (_TILE_SIZE, _TILE_SIZE), (0, 0, 0, 0))
+
+    with rasterio.MemoryFile() as mem:
+        with mem.open(
+            driver="GTiff",
+            width=meta.width,
+            height=meta.height,
+            count=3,
+            dtype="uint8",
+            crs=meta.crs or "EPSG:4326",
+            transform=Affine(*meta.transform),
+        ) as dst:
+            for i in range(3):
+                dst.write(np.ascontiguousarray(rgb[:, :, i]), i + 1)
+        with mem.open() as src:
+            # add_alpha=True gives a validity band: outside the rotated scene
+            # footprint the warped alpha is 0, so the basemap shows through.
+            with WarpedVRT(
+                src, crs="EPSG:3857", resampling=Resampling.bilinear, add_alpha=True
+            ) as vrt:
+                t = vrt.transform
+                res_x, res_y = t.a, -t.e
+                col = (xmin - t.c) / res_x
+                row = (t.f - ymax) / res_y
+                w = (xmax - xmin) / res_x
+                h = (ymax - ymin) / res_y
+                col0, row0 = max(col, 0.0), max(row, 0.0)
+                col1, row1 = min(col + w, float(vrt.width)), min(row + h, float(vrt.height))
+                if col1 > col0 and row1 > row0:
+                    fx0, fy0 = (col0 - col) / w, (row0 - row) / h
+                    fx1, fy1 = (col1 - col) / w, (row1 - row) / h
+                    sub_cols = max(1, round((fx1 - fx0) * _TILE_SIZE))
+                    sub_rows = max(1, round((fy1 - fy0) * _TILE_SIZE))
+                    win = Window(
+                        col_off=col0, row_off=row0, width=col1 - col0, height=row1 - row0
+                    )
+                    data = vrt.read(
+                        window=win,
+                        out_shape=(4, sub_rows, sub_cols),
+                        resampling=Resampling.bilinear,
+                    )
+                    px0 = min(_TILE_SIZE, max(0, round(fx0 * _TILE_SIZE)))
+                    py0 = min(_TILE_SIZE, max(0, round(fy0 * _TILE_SIZE)))
+                    sub_cols = min(sub_cols, _TILE_SIZE - px0)
+                    sub_rows = min(sub_rows, _TILE_SIZE - py0)
+                    if sub_cols > 0 and sub_rows > 0:
+                        block = np.empty((sub_rows, sub_cols, 4), dtype=np.uint8)
+                        for i in range(4):
+                            block[:, :, i] = data[i, :sub_rows, :sub_cols]
+                        tile.paste(Image.fromarray(block, "RGBA"), (px0, py0))
+
     buf = io.BytesIO()
     tile.save(buf, format="PNG", optimize=True)
     return buf.getvalue()

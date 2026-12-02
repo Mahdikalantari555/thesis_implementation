@@ -20,6 +20,12 @@
   let map: any = null;
   let ready = false;
   let boundsApplied: string | null = null;
+  let lastFitSize = '';
+  // Until a scene date arrives, MapLibre must not request
+  // /api/tiles/<layer>//z/x/y.png (a guaranteed 404). A transparent 1x1 PNG
+  // keeps the raster source valid and shows only the basemap.
+  const BLANK_TILE =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
 
   const TYPE_COLORS: Record<string, string> = {
     spectral_anomaly: '#fbbf24',
@@ -77,38 +83,25 @@
     if (!map) return;
     const b = targetBounds();
     if (!b) return;
-    const key = b.join(',');
-    if (!force && key === boundsApplied) return;
-    boundsApplied = key;
-    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 0 });
-    // The raster source must use the same geographic extent as the camera.
-    // RasterTileSource has no setBounds — rebuild it when the extent arrives
-    // asynchronously (metadata) or changes; tiles stay same-origin.
-    const src: any = map.getSource('overlay');
-    const current = src?.bounds as number[] | undefined;
-    if (!current || current.join(',') !== key) {
-      if (map.getLayer('overlay')) map.removeLayer('overlay');
-      if (map.getSource('overlay')) map.removeSource('overlay');
-      map.addSource('overlay', {
-        type: 'raster',
-        tiles: [`/api/tiles/${layer}/${date}/{z}/{x}/{y}.png`],
-        tileSize: 256,
-        minzoom: 8,
-        maxzoom: 16,
-        bounds: b
-      });
-      const before = map.getLayer('field-fill') ? 'field-fill' : undefined;
-      map.addLayer({
-        id: 'overlay',
-        type: 'raster',
-        source: 'overlay',
-        paint: { 'raster-opacity': 0.92, 'raster-fade-duration': 150 }
-      }, before);
-      lastTileKey = `${layer}|${date}`;
-      baselineAdded = false; // new source → baseline layer must be re-added
+    // A flex/grid parent may not have laid out the map host yet. Fitting to a
+    // 0x0 container computes a world-scale zoom that never recovers, which is
+    // why the workspace map sometimes opens at world view with no raster.
+    const cw = container?.clientWidth ?? 0;
+    const ch = container?.clientHeight ?? 0;
+    if (!cw || !ch) {
+      requestAnimationFrame(() => { if (map && ready) applyBounds(force); });
+      return;
     }
-    // Re-assert overlay before the vector layers and keep the comparison
-    // baseline consistent with the camera extent.
+    const key = b.join(',');
+    const sizeKey = `${cw}x${ch}`;
+    if (!force && key === boundsApplied && sizeKey === lastFitSize) return;
+    boundsApplied = key;
+    lastFitSize = sizeKey;
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 0 });
+    // Tiles are served reprojected to EPSG:3857, so no `bounds` is set on the
+    // raster source: MapLibre must place each tile at its real XYZ footprint.
+    // A `bounds` here would stretch the georeferenced tiles and misalign them
+    // with the EPSG:4326 field polygons again.
     if (map.getLayer('overlay') && map.getLayer('field-fill')) {
       map.moveLayer('overlay', 'field-fill');
     }
@@ -120,7 +113,6 @@
   function syncBaseline() {
     if (!map || !baselineDate) return;
     const tiles = [`/api/tiles/${baselineLayer}/${baselineDate}/{z}/{x}/{y}.png`];
-    const b = targetBounds();
     const src: any = map.getSource('baseline');
     if (!src) {
       map.addSource('baseline', {
@@ -128,8 +120,7 @@
         tiles,
         tileSize: 256,
         minzoom: 8,
-        maxzoom: 16,
-        ...(b ? { bounds: b } : {})
+        maxzoom: 16
       });
       const before = map.getLayer('overlay') ? 'overlay' : map.getLayer('field-fill') ? 'field-fill' : undefined;
       map.addLayer({
@@ -171,11 +162,10 @@
           },
           overlay: {
             type: 'raster',
-            tiles: [`/api/tiles/${layer}/${date}/{z}/{x}/{y}.png`],
+            tiles: [date ? `/api/tiles/${layer}/${date}/{z}/{x}/{y}.png` : BLANK_TILE],
             tileSize: 256,
             minzoom: 8,
-            maxzoom: 16,
-            bounds: isWgs84Bounds(sceneBounds) ? sceneBounds : undefined
+            maxzoom: 16
           },
           fields: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           anomalies: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
@@ -257,6 +247,12 @@
       dispatch('ready', { hasBounds: targetBounds() !== null });
     });
 
+    // If the host was laid out after the first fit (or its size changed),
+    // re-frame instead of leaving the camera at a world-scale zoom.
+    map.on('resize', () => {
+      if (ready && targetBounds()) applyBounds();
+    });
+
     map.on('error', (e: any) => {
       // Basemap/OSM failures must never hide the data overlay, and their raw
       // browser text is not translated (see the change's non-goals). Report a
@@ -304,7 +300,9 @@
     if (key !== lastTileKey) {
       lastTileKey = key;
       const src: any = map.getSource('overlay');
-      if (src && date && layer) src.setTiles([`/api/tiles/${layer}/${date}/{z}/{x}/{y}.png`]);
+      if (src && layer) {
+        src.setTiles([date ? `/api/tiles/${layer}/${date}/{z}/{x}/{y}.png` : BLANK_TILE]);
+      }
     }
     const f: any = map.getSource('fields');
     if (f && fieldsGeo) f.setData(fieldsGeo);
