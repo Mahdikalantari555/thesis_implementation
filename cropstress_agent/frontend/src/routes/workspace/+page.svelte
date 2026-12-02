@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import MapView from '$lib/components/MapView.svelte';
-  import { api, TYPE_COLORS, TYPE_LABELS, fmt } from '$lib/api';
+  import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
+  import { locale, t, msg, dynamicKey } from '$lib/i18n';
 
   const LAYERS = [
-    { id: 'rgb', label: 'True colour (RGB)' },
-    { id: 'false_color', label: 'False colour (CIR)' },
-    { id: 'ndvi', label: 'NDVI' },
-    { id: 'ndmi', label: 'NDMI (moisture)' },
-    { id: 'lst', label: 'LST (thermal)' },
-    { id: 'anomaly', label: 'Anomaly heatmap' }
-  ];
+    { id: 'rgb', key: 'layers.rgb' },
+    { id: 'false_color', key: 'layers.falseColor' },
+    { id: 'ndvi', key: 'layers.ndvi' },
+    { id: 'ndmi', key: 'layers.ndmi' },
+    { id: 'lst', key: 'layers.lstShort' },
+    { id: 'anomaly', key: 'layers.anomalyShort' }
+  ] as const;
+
+  const TYPES = ['spectral_anomaly', 'temporal_growth_anomaly', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
 
   let scenes: any[] = [];
   let fields: any[] = [];
@@ -24,13 +27,14 @@
   let inspecting = false;
   let anomalies: any[] = [];
   let selectedAnomaly: any = null;
+  /** WGS84 only — the projected raster.bounds never reaches MapLibre. */
   let sceneBounds: [number, number, number, number] | null = null;
+  let boundsNotice = '';
   let compareDate = '';
   let showCompare = false;
   let running = false;
   let runMsg = '';
   let error = '';
-  let mapComp: MapView;
 
   onMount(async () => {
     try {
@@ -40,8 +44,11 @@
       anomalies = an.anomalies;
       date = scenes[scenes.length - 1]?.date || '';
       compareDate = scenes[Math.max(0, scenes.length - 2)]?.date || '';
-      const first = scenes[0];
-      if (first?.raster?.bounds) sceneBounds = first.raster.bounds;
+      const wgs = scenes[0]?.raster?.bounds_wgs84;
+      sceneBounds = Array.isArray(wgs) && wgs.length === 4 && wgs.every((n: any) => Number.isFinite(Number(n)))
+        ? (wgs.map(Number) as [number, number, number, number])
+        : null;
+      boundsNotice = sceneBounds ? '' : msg('map.boundsUnavailable');
       fieldsGeo = {
         type: 'FeatureCollection',
         features: fields.map((f) => ({ type: 'Feature', properties: { id: f.id, area_ha: f.area_ha }, geometry: f.geometry }))
@@ -52,33 +59,33 @@
     }
   });
 
+  $: if ($locale) boundsNotice = sceneBounds ? '' : msg('map.boundsUnavailable');
+
   async function refreshAnomalies() {
     if (!date) return;
-    const res = await api.anomalies({ date });
-    anomalies = res.anomalies;
-    anomaliesGeo = {
-      type: 'FeatureCollection',
-      features: anomalies
-        .filter((a) => a.geometry)
-        .map((a) => ({
-          type: 'Feature',
-          properties: {
-            id: a.id, anomaly_type: a.anomaly_type, score: a.score,
-            confidence: a.confidence, field_id: a.field_id, persistence: a.persistence
-          },
-          geometry: a.geometry
-        }))
-    };
-    selectedAnomaly = null;
+    try {
+      const res = await api.anomalies({ date });
+      anomalies = res.anomalies;
+      anomaliesGeo = {
+        type: 'FeatureCollection',
+        features: anomalies
+          .filter((a) => a.geometry)
+          .map((a) => ({
+            type: 'Feature',
+            properties: {
+              id: a.id, anomaly_type: a.anomaly_type, score: a.score,
+              confidence: a.confidence, field_id: a.field_id, persistence: a.persistence
+            },
+            geometry: a.geometry
+          }))
+      };
+      selectedAnomaly = null;
+    } catch { /* keep the previous collection rather than showing stale labels */ }
   }
 
   async function onSelectField(id: string) {
     selectedField = id;
     fieldInfo = fields.find((f) => f.id === id) || null;
-    try {
-      const res = await api.anomalies({ date, field_id: id });
-      selectedAnomaly = null;
-    } catch { /* noop */ }
   }
 
   async function onInspect(ev: CustomEvent) {
@@ -95,33 +102,40 @@
 
   async function runInvestigation() {
     if (!selectedField && !selectedAnomaly) {
-      runMsg = 'Select a field (or an anomaly region) first.';
+      runMsg = msg('workspace.selectFieldFirst');
       return;
     }
     running = true;
     runMsg = '';
+    // The agent request text is the user's investigation intent; it is sent
+    // verbatim in English (the tool contract is English) and never translated.
     const req = selectedAnomaly
       ? `Explain the flagged region ${selectedAnomaly.id} in field ${selectedAnomaly.field_id || selectedField}`
       : `Investigate field ${selectedField} for anomalies`;
     try {
       const res = await api.investigate(req, true);
-      runMsg = `Job ${res.job_id} queued — open Agent Console to watch progress.`;
+      runMsg = msg('workspace.jobQueued', { id: res.job_id });
     } catch (e: any) {
-      runMsg = `Failed: ${e.message}`;
+      runMsg = msg('workspace.failed', { error: e.message });
     } finally {
       running = false;
     }
   }
 
   $: fieldAnomalies = anomalies.filter((a) => !selectedField || a.field_id === selectedField);
+  $: layerLabel = msg(LAYERS.find((l) => l.id === layer)?.key || 'layers.ndvi');
+
+  $: mapLocale = $locale === 'fa'
+    ? { 'NavigationControl.ZoomIn': 'بزرگ‌نمایی', 'NavigationControl.ZoomOut': 'کوچک‌نمایی', 'ScaleControl.Meters': 'متر', 'ScaleControl.Kilometers': 'کیلومتر' }
+    : { 'NavigationControl.ZoomIn': 'Zoom in', 'NavigationControl.ZoomOut': 'Zoom out', 'ScaleControl.Meters': 'm', 'ScaleControl.Kilometers': 'km' };
 </script>
 
 <div class="h-[calc(100vh_-_7.5rem)] flex flex-col">
   <div class="flex-1 flex min-h-0">
-    <!-- LEFT: layer panel -->
-    <aside class="w-56 shrink-0 border-r border-border bg-panel/60 p-3 space-y-4 overflow-y-auto">
+    <!-- start panel: layer controls -->
+    <aside class="w-56 shrink-0 border-e border-border bg-panel/60 p-3 space-y-4 overflow-y-auto">
       <div>
-        <div class="label">Acquisition date</div>
+        <div class="label">{$t('workspace.acquisitionDate')}</div>
         <select class="input w-full font-mono text-xs" bind:value={date} on:change={refreshAnomalies}>
           {#each scenes as s}
             <option value={s.date}>
@@ -132,35 +146,35 @@
       </div>
 
       <div>
-        <div class="label">Layers</div>
+        <div class="label">{$t('workspace.layers')}</div>
         <div class="space-y-1">
           {#each LAYERS as l}
             <label class="flex items-center gap-2 px-2 py-1.5 rounded text-xs cursor-pointer
               {layer === l.id ? 'bg-accent/12 text-accent' : 'text-dim hover:bg-panel2'}">
               <input type="radio" name="layer" value={l.id} bind:group={layer} class="accent-accent" />
-              {l.label}
+              {$t(l.key)}
             </label>
           {/each}
         </div>
       </div>
 
       <div>
-        <div class="label">Anomaly legend</div>
+        <div class="label">{$t('workspace.anomalyLegend')}</div>
         <div class="space-y-1.5">
-          {#each Object.entries(TYPE_LABELS) as [k, v]}
+          {#each TYPES as k}
             <div class="flex items-center gap-2 text-[11px] text-dim">
               <span class="w-3 h-3 rounded-sm border" style="background:{TYPE_COLORS[k]}55; border-color:{TYPE_COLORS[k]}"></span>
-              {v}
+              {$t(dynamicKey(typeKey(k)))}
             </div>
           {/each}
         </div>
       </div>
 
       <div class="border-t border-border pt-3 space-y-2">
-        <div class="label">Compare</div>
+        <div class="label">{$t('workspace.compare')}</div>
         <label class="flex items-center gap-2 text-xs text-dim cursor-pointer">
           <input type="checkbox" bind:checked={showCompare} class="accent-accent" />
-          Before / after NDVI
+          {$t('workspace.beforeAfter')}
         </label>
         {#if showCompare}
           <select class="input w-full font-mono text-xs" bind:value={compareDate}>
@@ -168,31 +182,33 @@
               <option value={s.date}>{s.date}</option>
             {/each}
           </select>
-          <div class="text-[10px] text-dim">before = {compareDate} · after = {date}</div>
+          <div class="text-[10px] text-dim" dir="ltr">
+            {$t('workspace.beforeDate', { date: compareDate })} · {$t('workspace.afterDate', { date })}
+          </div>
         {/if}
       </div>
 
       <div class="border-t border-border pt-3">
-        <div class="label">Regions on date</div>
+        <div class="label">{$t('workspace.regionsOnDate')}</div>
         <div class="space-y-1">
           {#each fieldAnomalies.slice(0, 8) as a}
             <button
-              class="w-full text-left px-2 py-1.5 rounded text-[11px] border transition-colors
+              class="w-full text-start px-2 py-1.5 rounded text-[11px] border transition-colors
                 {selectedAnomaly?.id === a.id ? 'border-accent bg-accent/10' : 'border-border hover:border-dim/50'}"
               on:click={() => (selectedAnomaly = a)}
             >
-              <span class="inline-block w-2 h-2 rounded-sm mr-1.5" style="background:{TYPE_COLORS[a.anomaly_type]}"></span>
+              <span class="inline-block w-2 h-2 rounded-sm me-1.5" style="background:{TYPE_COLORS[a.anomaly_type]}"></span>
               <span class="font-mono">{a.id}</span>
-              <span class="text-dim"> · {a.field_id || 'scene'}</span>
+              <span class="text-dim"> · {a.field_id || '—'}</span>
             </button>
           {:else}
-            <div class="text-[11px] text-dim">No regions on this date.</div>
+            <div class="text-[11px] text-dim">{$t('workspace.noRegionsDate')}</div>
           {/each}
         </div>
       </div>
     </aside>
 
-    <!-- CENTER: map -->
+    <!-- center: map -->
     <div class="flex-1 relative min-w-0">
       {#if error}
         <div class="absolute inset-0 flex items-center justify-center text-danger text-sm p-6 text-center">
@@ -200,8 +216,8 @@
         </div>
       {:else}
         <MapView
-          bind:this={mapComp}
-          {date} {layer} {fieldsGeo} {anomaliesGeo} {sceneBounds} {selectedField}
+          {date} {layer} {fieldsGeo} {anomaliesGeo} {sceneBounds} {selectedField} {mapLocale}
+          baselineDate={showCompare ? compareDate : ''}
           on:selectField={(e) => onSelectField(e.detail)}
           on:inspect={onInspect}
           on:selectAnomaly={(e) => (selectedAnomaly = e.detail)}
@@ -209,18 +225,24 @@
         />
       {/if}
 
-      <!-- top-right floating status -->
-      <div class="absolute top-3 left-3 panel px-3 py-2 text-[11px] font-mono bg-bg/85 backdrop-blur">
-        {date} · {LAYERS.find((l) => l.id === layer)?.label} · {anomalies.length} regions
+      {#if boundsNotice}
+        <div class="absolute bottom-3 start-3 panel px-3 py-2 text-[11px] text-warn bg-bg/85 backdrop-blur max-w-xs">
+          {boundsNotice}
+        </div>
+      {/if}
+
+      <!-- floating status -->
+      <div class="absolute top-3 start-3 panel px-3 py-2 text-[11px] font-mono bg-bg/85 backdrop-blur" dir="ltr">
+        {$t('workspace.statusLine', { date, layer: layerLabel, count: anomalies.length })}
       </div>
 
-      <!-- compare mini maps -->
+      <!-- compare previews -->
       {#if showCompare}
-        <div class="absolute bottom-4 right-4 flex gap-2 pointer-events-auto">
+        <div class="absolute bottom-4 end-4 flex gap-2 pointer-events-auto">
           {#each [compareDate, date] as cd, i}
             <div class="panel overflow-hidden w-40">
               <div class="px-2 py-1 text-[10px] font-mono bg-bg/80 border-b border-border flex justify-between">
-                <span>{i === 0 ? 'before' : 'after'}</span><span>{cd}</span>
+                <span>{i === 0 ? $t('workspace.before') : $t('workspace.after')}</span><span>{cd}</span>
               </div>
               <div class="relative h-32 bg-bg">
                 <img
@@ -235,67 +257,65 @@
       {/if}
     </div>
 
-    <!-- RIGHT: inspector -->
-    <aside class="w-80 shrink-0 border-l border-border bg-panel/60 overflow-y-auto">
-      <!-- field card -->
+    <!-- end panel: inspector -->
+    <aside class="w-80 shrink-0 border-s border-border bg-panel/60 overflow-y-auto">
       {#if fieldInfo}
         <div class="p-4 border-b border-border">
           <div class="flex items-center justify-between">
             <h3 class="font-semibold text-sm">{fieldInfo.id}</h3>
-            <button class="text-dim hover:text-txt text-xs" on:click={() => { selectedField = null; fieldInfo = null; }}>✕</button>
+            <button class="text-dim hover:text-txt text-xs" aria-label={$t('common.close')} on:click={() => { selectedField = null; fieldInfo = null; }}>✕</button>
           </div>
           <div class="grid grid-cols-2 gap-2 mt-3 text-xs">
             <div class="bg-bg rounded border border-border p-2">
-              <div class="text-dim text-[10px] uppercase">Area</div>
-              <div class="font-mono">{fmt(fieldInfo.area_ha, 1)} ha</div>
+              <div class="text-dim text-[10px] uppercase">{$t('workspace.area')}</div>
+              <div class="font-mono">{fmt(fieldInfo.area_ha, 1)} {$t('units.ha')}</div>
             </div>
             <div class="bg-bg rounded border border-border p-2">
-              <div class="text-dim text-[10px] uppercase">Regions @ {date}</div>
+              <div class="text-dim text-[10px] uppercase">{$t('workspace.regionsAt', { date })}</div>
               <div class="font-mono">{anomalies.filter((a) => a.field_id === fieldInfo.id).length}</div>
             </div>
           </div>
           <button class="btn-primary w-full justify-center mt-3" disabled={running} on:click={runInvestigation}>
-            {running ? 'Queuing…' : '▶ Run autonomous investigation'}
+            {running ? $t('workspace.queueing') : $t('workspace.runInvestigation')}
           </button>
           {#if runMsg}<div class="text-[11px] text-accent mt-2">{runMsg}</div>{/if}
         </div>
       {/if}
 
-      <!-- selected anomaly -->
       {#if selectedAnomaly}
         <div class="p-4 border-b border-border">
           <div class="flex items-center justify-between">
             <h3 class="font-semibold text-sm font-mono">{selectedAnomaly.id}</h3>
             <span class="chip border" style="color:{TYPE_COLORS[selectedAnomaly.anomaly_type]}; border-color:{TYPE_COLORS[selectedAnomaly.anomaly_type]}66; background:{TYPE_COLORS[selectedAnomaly.anomaly_type]}18">
-              {TYPE_LABELS[selectedAnomaly.anomaly_type]}
+              {$t(dynamicKey(typeKey(selectedAnomaly.anomaly_type)))}
             </span>
           </div>
           <div class="grid grid-cols-2 gap-2 mt-3 text-xs">
-            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">score</div><div class="font-mono">{fmt(selectedAnomaly.score, 3)}</div></div>
-            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">confidence</div><div class="font-mono">{fmt(selectedAnomaly.confidence, 2)}</div></div>
-            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">persistence</div><div class="font-mono">{fmt(selectedAnomaly.persistence, 2)} ({selectedAnomaly.n_dates} dates)</div></div>
-            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">area</div><div class="font-mono">{fmt(selectedAnomaly.area_ha, 1)} ha</div></div>
+            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">{$t('workspace.score')}</div><div class="font-mono">{fmt(selectedAnomaly.score, 3)}</div></div>
+            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">{$t('workspace.confidence')}</div><div class="font-mono">{fmt(selectedAnomaly.confidence, 2)}</div></div>
+            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">{$t('workspace.persistence')}</div><div class="font-mono">{$t('workspace.persistenceDates', { value: fmt(selectedAnomaly.persistence, 2), count: selectedAnomaly.n_dates })}</div></div>
+            <div class="bg-bg rounded border border-border p-2"><div class="text-dim text-[10px]">{$t('workspace.area')}</div><div class="font-mono">{$t('workspace.areaHa', { area: fmt(selectedAnomaly.area_ha, 1) })}</div></div>
           </div>
           {#if selectedAnomaly.notes}
+            <!-- Expert/LLM prose is shown verbatim, never translated. -->
             <div class="text-[11px] text-dim mt-2 leading-relaxed">{selectedAnomaly.notes}</div>
           {/if}
           <button class="btn-primary w-full justify-center mt-3" disabled={running} on:click={runInvestigation}>
-            {running ? 'Queuing…' : '❯ Investigate this region'}
+            {running ? $t('workspace.queueing') : $t('workspace.investigateRegion')}
           </button>
         </div>
       {/if}
 
-      <!-- pixel inspection -->
       <div class="p-4 border-b border-border">
-        <h3 class="font-semibold text-sm mb-1">Pixel inspector</h3>
-        <p class="text-[11px] text-dim mb-2">Click anywhere on the map.</p>
+        <h3 class="font-semibold text-sm mb-1">{$t('workspace.pixelInspector')}</h3>
+        <p class="text-[11px] text-dim mb-2">{$t('workspace.clickAnywhere')}</p>
         {#if inspecting}
-          <div class="text-[11px] text-dim animate-pulse">reading window…</div>
+          <div class="text-[11px] text-dim animate-pulse">{$t('workspace.readingWindow')}</div>
         {:else if inspect}
           {#if inspect.error}
             <div class="text-[11px] text-danger">{inspect.error}</div>
           {:else}
-            <div class="text-[11px] text-dim font-mono mb-1.5">
+            <div class="text-[11px] text-dim font-mono mb-1.5" dir="ltr">
               {inspect.lat.toFixed(5)}, {inspect.lon.toFixed(5)} · r{inspect.row} c{inspect.col}
               {#if inspect.field_id} · <span class="text-accent">{inspect.field_id}</span>{/if}
             </div>
@@ -303,13 +323,13 @@
               {#each Object.entries(inspect.values || {}) as [k, v]}
                 <div class="flex justify-between bg-bg border border-border rounded px-2 py-1">
                   <span class="text-dim">{k}</span>
-                  <span>{v === null ? 'nodata' : v}</span>
+                  <span>{v === null ? $t('workspace.nodata') : v}</span>
                 </div>
               {/each}
             </div>
             {#if inspect.nearby_anomalies?.length}
               <div class="mt-2 text-[11px]">
-                <span class="text-warn">nearby:</span>
+                <span class="text-warn">{$t('workspace.nearby')}</span>
                 {#each inspect.nearby_anomalies as n}
                   <button class="underline text-dim hover:text-txt" on:click={() => (selectedAnomaly = n)}>{n.id}</button>
                 {/each}
@@ -319,9 +339,8 @@
         {/if}
       </div>
 
-      <!-- date summary -->
       <div class="p-4">
-        <h3 class="font-semibold text-sm mb-2">Scene summary</h3>
+        <h3 class="font-semibold text-sm mb-2">{$t('workspace.sceneSummary')}</h3>
         <div class="space-y-1.5 text-[11px]">
           {#each anomalies.slice(0, 6) as a}
             <div class="flex items-center justify-between bg-bg border border-border rounded px-2 py-1.5">
@@ -332,11 +351,11 @@
               <span class="text-dim font-mono">{fmt(a.score, 3)}</span>
             </div>
           {:else}
-            <div class="text-dim">No flagged regions.</div>
+            <div class="text-dim">{$t('workspace.noFlagged')}</div>
           {/each}
         </div>
         <div class="text-[10px] text-dim mt-3 leading-relaxed border-t border-border pt-2">
-          Regions are unsupervised statistical findings on synthetic data — not diagnosed causes.
+          {$t('workspace.unsupervisedNote')}
         </div>
       </div>
     </aside>

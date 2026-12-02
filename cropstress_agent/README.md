@@ -53,7 +53,8 @@ PYTHONPATH=backend python3 scripts/seed_demo.py
 Tests (CPU-only, offline):
 
 ```bash
-./scripts/run_tests.sh            # 54 tests: provider, dataset, detection, agent, memory, report, API
+./scripts/run_all.sh --checks-only   # backend pytest + dataset validation (+ var/validation/)
+cd frontend && npm run check && npm test && npm run build
 ```
 </details>
 
@@ -119,6 +120,59 @@ The LLM is used **only** for planning / tool selection / report polish. It never
 raster data, and every argument it proposes is validated against real scenes and fields —
 it cannot invent results, scores or dates.
 
+## Map extents and bilingual UI
+
+`GET /api/scenes` (and `/api/scenes/{date}`, plus `scene_summaries` in
+`/api/overview`) report each scene's extent twice:
+
+```json
+"raster": {
+  "bounds":        [233010, 3428850, 247890, 3443010],
+  "crs":           "EPSG:32639",
+  "bounds_wgs84":  [48.201173, 30.962968, 48.360538, 31.093875],
+  "bounds_wgs84_crs": "EPSG:4326"
+}
+```
+
+The WGS84 extent is derived from all four raster corners (`pyproj`, `always_xy=True`).
+If the CRS is missing or unreadable, `bounds_wgs84` is `null` and
+`bounds_wgs84_error` carries the reason — projected metres are never relabelled as
+degrees. The map uses **only** the WGS84 extent for its camera and raster source,
+derives the initial view from the data (no fixed default centre), falls back to the
+field footprint and then a neutral world view, and keeps the projected CRS/bounds
+visible as provenance.
+
+**Languages.** The interface is available in English and Persian. Pick the language in
+the header (or Settings); the choice is stored in `localStorage`
+(`cropstress.locale`) and survives reloads. Persian renders right-to-left with the
+bundled Vazirmatn font and logical CSS. Scientific wording — synthetic vs real data,
+"anomaly ≠ diagnosis", reanalysis caveats, units — is authored in both dictionaries;
+expert and LLM prose is shown verbatim, never machine-translated. API numbers are
+never rounded or replaced for presentation, and switching language does not reload
+tiles or reset the date/layer/viewport.
+
+```bash
+cd frontend
+npm run test        # locale key parity, Persian orthography, provenance wording,
+                    # and a scan for hardcoded prose in route markup
+```
+
+Browser evidence for both locales (screenshots plus console/page-error JSON) is
+regenerated with:
+
+```bash
+# 1. backend + frontend running (see scripts/run_all.sh and frontend/README notes)
+# 2. headless Chromium available to Playwright
+python3 scripts/browser_map_evidence.py --chromium /path/to/chromium \
+    --base-url http://127.0.0.1:5173
+# -> reports/cropstress-agent/bilingual-map/{en,fa}-map.png, fa-map-narrow.png,
+#    fa-expert.png, console-{en,fa,fa-expert}.json, summary.json
+```
+
+The script exits non-zero if a page error, console error, failed same-origin request
+or missing WGS84 extent is recorded; offline basemap fetches are recorded separately
+(scene raster, fields and anomalies stay visible without OSM).
+
 ## Architecture (one paragraph)
 
 `frontend/` (SvelteKit + TypeScript + Tailwind + MapLibre GL) talks to a `FastAPI` backend
@@ -158,3 +212,5 @@ docs/                  # architecture + GeoDataEngine integration guide
 - 🟢 GeoMemory queries by field / spatial intersection / time range
 - 🟢 `DATA_PROVIDER=geodataengine` activates the real adapter without redesign
 - 🟢 Dark scientific workspace UI, synthetic data clearly labelled everywhere
+- 🟢 Map framed from WGS84 scene bounds; no projected-metre camera errors
+- 🟢 English + Persian (RTL) interface with identical scientific wording

@@ -1,0 +1,526 @@
+{
+  "locale": "fa",
+  "page": "expert",
+  "recorded_at": "2026-12-02T11:51:42.988350+00:00",
+  "console": [
+    {
+      "type": "warning",
+      "text": "<Layout> was created with unknown prop 'params'",
+      "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+    },
+    {
+      "type": "warning",
+      "text": "<Page> was created with unknown prop 'params'",
+      "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2146/1371.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2143/1370.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2144/1373.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2146/1372.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2145/1373.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2146/1370.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2144/1369.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2143/1373.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2144/1370.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2145/1370.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2145/1372.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2143/1371.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2144/1371.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2145/1371.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2144/1372.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2143/1372.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2145/1369.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2146/1373.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2143/1369.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/12/2146/1369.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1072/685.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1072/686.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1071/685.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1071/686.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1073/685.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1073/686.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1072/684.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1071/684.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1073/684.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/10/536/342.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/10/536/343.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/10/535/342.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/10/535/343.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/9/268/171.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/9/267/171.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1072/687.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1071/687.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/11/1073/687.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/8/134/85.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/8/133/85.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/7/67/42.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/7/66/42.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/6/33/21.png"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: net::ERR_CONNECTION_CLOSED",
+      "url": "https://tile.openstreetmap.org/5/16/10.png"
+    }
+  ],
+  "page_errors": [],
+  "failed_requests": [
+    {
+      "url": "https://tile.openstreetmap.org/12/2146/1371.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2143/1370.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2144/1373.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2146/1372.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2145/1373.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2146/1370.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2144/1369.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2143/1373.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2144/1370.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2145/1370.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2145/1372.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2143/1371.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2144/1371.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2145/1371.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2144/1372.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2143/1372.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2145/1369.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2146/1373.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2143/1369.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/2146/1369.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1072/685.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1072/686.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1071/685.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1071/686.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1073/685.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1073/686.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1072/684.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1071/684.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1073/684.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/10/536/342.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/10/536/343.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/10/535/342.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/10/535/343.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/9/268/171.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/9/267/171.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1072/687.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1071/687.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/11/1073/687.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/8/134/85.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/8/133/85.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/7/67/42.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/7/66/42.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/6/33/21.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    },
+    {
+      "url": "https://tile.openstreetmap.org/5/16/10.png",
+      "failure": "net::ERR_CONNECTION_CLOSED"
+    }
+  ],
+  "http_status": {
+    "http://127.0.0.1:5173/api/scenes": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1371.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1371.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1372.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1372.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1370.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1371.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1370.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1372.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1371.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1370.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1373.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1372.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1373.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1370.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1369.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1373.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1369.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1373.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1369.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1369.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/685.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/686.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/685.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/686.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/685.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/686.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/684.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/684.png": 200,
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/684.png": 200
+  },
+  "tile_requests": [
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/684.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/685.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/686.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/684.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/685.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/686.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/684.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/685.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/686.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1369.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1370.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1371.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1372.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1373.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1369.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1370.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1371.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1372.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1373.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1369.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1370.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1371.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1372.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1373.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1369.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1370.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1371.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1372.png",
+    "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1373.png"
+  ],
+  "errors": [],
+  "external_basemap_failures": [
+    "https://tile.openstreetmap.org/12/2146/1371.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2143/1370.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2144/1373.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2146/1372.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2145/1373.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2146/1370.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2144/1369.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2143/1373.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2144/1370.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2145/1370.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2145/1372.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2143/1371.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2144/1371.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2145/1371.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2144/1372.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2143/1372.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2145/1369.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2146/1373.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2143/1369.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/12/2146/1369.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1072/685.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1072/686.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1071/685.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1071/686.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1073/685.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1073/686.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1072/684.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1071/684.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1073/684.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/10/536/342.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/10/536/343.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/10/535/342.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/10/535/343.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/9/268/171.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/9/267/171.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1072/687.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1071/687.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/11/1073/687.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/8/134/85.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/8/133/85.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/7/67/42.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/7/66/42.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/6/33/21.png (net::ERR_CONNECTION_CLOSED)",
+    "https://tile.openstreetmap.org/5/16/10.png (net::ERR_CONNECTION_CLOSED)"
+  ]
+}

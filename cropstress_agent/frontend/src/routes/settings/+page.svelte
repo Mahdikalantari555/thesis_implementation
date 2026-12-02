@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
+  import { t, msg as tr, locale, setLocale, dynamicKey, type Locale } from '$lib/i18n';
 
   let settings: any = null;
   let runtimeKeys: string[] = [];
@@ -21,20 +22,21 @@
   });
 
   const BOOL_KEYS = new Set(['vision_enabled']);
+  // Runtime key → locale key. Keys are backend identifiers and stay verbatim.
   const LABELS: Record<string, string> = {
-    data_provider: 'Data provider',
-    geo_data_engine_root: 'GeoDataEngine root (path)',
-    llm_provider: 'LLM provider',
-    llm_base_url: 'LLM base URL',
-    llm_api_key: 'LLM API key',
-    llm_model: 'LLM model',
-    vision_enabled: 'Vision enabled',
-    vision_provider: 'Vision provider',
-    vision_base_url: 'Vision base URL',
-    vision_api_key: 'Vision API key',
-    vision_model: 'Vision model',
-    max_agent_steps: 'Max agent steps',
-    log_level: 'Log level'
+    data_provider: 'settings.dataProvider',
+    geo_data_engine_root: 'settings.geoRoot',
+    llm_provider: 'settings.llmProvider',
+    llm_base_url: 'settings.llmBaseUrl',
+    llm_api_key: 'settings.llmApiKey',
+    llm_model: 'settings.llmModel',
+    vision_enabled: 'settings.visionEnabled',
+    vision_provider: 'settings.visionProvider',
+    vision_base_url: 'settings.visionBaseUrl',
+    vision_api_key: 'settings.visionApiKey',
+    vision_model: 'settings.visionModel',
+    max_agent_steps: 'settings.maxSteps',
+    log_level: 'settings.logLevel'
   };
 
   async function save() {
@@ -45,8 +47,15 @@
         values[k] = BOOL_KEYS.has(k) ? !!v : k === 'max_agent_steps' ? Number(v) : v;
       }
       const res = await api.saveSettings(values);
-      msg = `Saved: ${res.applied.join(', ') || 'nothing'}${res.rejected.length ? ` · rejected: ${res.rejected.join(', ')}` : ''} — restart backend to rebuild providers.`;
+      msg =
+        tr('settings.saved', { applied: res.applied.join(', ') || tr('settings.savedNothing') }) +
+        (res.rejected.length ? ` · ${tr('settings.rejected', { keys: res.rejected.join(', ') })}` : '') +
+        ' ' + tr('settings.restart');
     } catch (e: any) { err = e.message; }
+  }
+
+  function onLocaleChange(e: Event) {
+    setLocale((e.currentTarget as HTMLSelectElement).value as Locale);
   }
 
   async function testLlm() {
@@ -59,76 +68,85 @@
 
 <div class="p-4 md:p-6 max-w-3xl mx-auto space-y-4">
   <div>
-    <h1 class="text-xl font-semibold tracking-tight">Settings</h1>
-    <p class="text-sm text-dim mt-1">
-      Runtime configuration stored in SQLite · credentials never live in source code ·
-      the demo runs with zero keys.
-    </p>
+    <h1 class="text-xl font-semibold tracking-tight">{$t('settings.title')}</h1>
+    <p class="text-sm text-dim mt-1">{$t('settings.subtitle')}</p>
   </div>
 
   {#if err}<div class="panel p-3 text-danger text-sm">{err}</div>{/if}
   {#if msg}<div class="panel p-3 text-accent text-sm">{msg}</div>{/if}
 
+  <div class="panel p-4 space-y-2">
+    <h2 class="text-sm font-medium">{$t('settings.language')}</h2>
+    <div class="flex items-center gap-2">
+      <label class="label !mb-0" for="settings-locale">{$t('locale.label')}</label>
+      <select
+        id="settings-locale"
+        class="input text-xs py-1"
+        value={$locale}
+        on:change={onLocaleChange}
+      >
+        <option value="en">{$t('locale.en')}</option>
+        <option value="fa">{$t('locale.fa')}</option>
+      </select>
+    </div>
+    <p class="text-[11px] text-dim">{$t('settings.languageNote')}</p>
+  </div>
+
   {#if settings}
     <div class="panel p-4 space-y-4">
-      <h2 class="text-sm font-medium border-b border-border pb-2">Runtime keys</h2>
+      <h2 class="text-sm font-medium border-b border-border pb-2">{$t('settings.runtimeKeys')}</h2>
       {#each runtimeKeys as key}
         <div>
-          <label class="label">{LABELS[key] || key}</label>
+          <label class="label" for="setting-{key}">{LABELS[key] ? $t(dynamicKey(LABELS[key])) : key}</label>
           {#if key.includes('api_key')}
-            <input class="input w-full font-mono text-xs" type="password" placeholder="•••••••• (leave empty to keep)" bind:value={draft[key]} />
+            <input id="setting-{key}" class="input w-full font-mono text-xs" type="password" placeholder={$t('settings.apiKeyPlaceholder')} bind:value={draft[key]} />
           {:else if BOOL_KEYS.has(key)}
-            <label class="flex items-center gap-2 text-sm text-dim">
-              <input type="checkbox" bind:checked={draft[key]} class="accent-accent" />
-              {draft[key] ? 'enabled' : 'disabled (local heuristic fallback)'}
+            <label class="flex items-center gap-2 text-sm text-dim" for="setting-{key}">
+              <input id="setting-{key}" type="checkbox" bind:checked={draft[key]} class="accent-accent" />
+              {draft[key] ? $t('settings.enabled') : $t('settings.disabledFallback')}
             </label>
           {:else if key === 'max_agent_steps'}
-            <input class="input w-32 font-mono text-xs" type="number" min="4" max="30" bind:value={draft[key]} />
+            <input id="setting-{key}" class="input w-32 font-mono text-xs" type="number" min="4" max="30" bind:value={draft[key]} />
           {:else}
-            <input class="input w-full font-mono text-xs" bind:value={draft[key]} placeholder={String(settings[key] ?? '')} />
+            <input id="setting-{key}" class="input w-full font-mono text-xs" bind:value={draft[key]} placeholder={String(settings[key] ?? '')} />
           {/if}
         </div>
       {/each}
       <div class="flex gap-2 pt-2 border-t border-border">
-        <button class="btn-primary" on:click={save}>Save settings</button>
+        <button class="btn-primary" on:click={save}>{$t('settings.save')}</button>
         <button class="btn-ghost" on:click={testLlm} disabled={testing}>
-          {testing ? 'Testing…' : 'Test LLM connection'}
+          {testing ? $t('settings.testing') : $t('settings.testConnection')}
         </button>
       </div>
       {#if testResult}
         <div class="text-xs font-mono rounded border px-3 py-2
           {testResult.ok ? 'border-accent/40 bg-accent/5 text-accent' : 'border-warn/40 bg-warn/5 text-warn'}">
           {testResult.ok
-            ? `✓ ${testResult.provider}/${testResult.model}: “${testResult.reply}”`
-            : `✗ ${testResult.error || testResult.message}`}
+            ? $t('settings.testOk', { provider: testResult.provider, model: testResult.model, reply: testResult.reply })
+            : $t('settings.testFail', { error: testResult.error || testResult.message })}
         </div>
       {/if}
     </div>
 
     <div class="panel p-4 text-xs text-dim leading-relaxed space-y-2">
-      <h2 class="text-sm font-medium text-txt">Configuration notes</h2>
+      <h2 class="text-sm font-medium text-txt">{$t('settings.configNotes')}</h2>
       <p>
-        <span class="font-mono text-txt">DATA_PROVIDER=mock</span> uses the deterministic synthetic demo
-        dataset (seeded, regenerable with <span class="font-mono">scripts/generate_demo.sh</span>).
-        Switch to <span class="font-mono">geodataengine</span> + a root path to activate the real adapter
-        later — no redesign required.
+        <span class="font-mono text-txt">DATA_PROVIDER=mock</span> {$t('settings.note1Middle')}
+        <span class="font-mono">scripts/generate_demo.sh</span>{$t('settings.note1Suffix')}
       </p>
       <p>
-        <span class="font-mono text-txt">LLM_PROVIDER=none</span> (default) runs the offline keyword
-        planner: investigations, reports and evidence all work without any API key or network.
+        <span class="font-mono text-txt">LLM_PROVIDER=none</span> {$t('settings.note2Middle')}
       </p>
+      <p>{$t('settings.note3')}</p>
       <p>
-        The LLM is used only for planning/tool selection/report polish. It never receives raster data
-        and can never invent tool results, scores or dates — arguments are validated against real
-        scenes and fields before execution.
-      </p>
-      <p>
-        Current effective config: provider <span class="font-mono text-accent">{settings.data_provider}</span>,
-        llm <span class="font-mono text-accent">{settings.llm_provider}</span> ({settings.llm_model || 'no model'}),
-        vision {settings.vision_enabled ? 'on' : 'off'}, max steps {settings.max_agent_steps}.
+        {$t('settings.currentConfig')} <span class="font-mono text-accent">{settings.data_provider}</span>,
+        {$t('settings.llmInline')} <span class="font-mono text-accent">{settings.llm_provider}</span>
+        ({settings.llm_model || $t('settings.noModel')}),
+        {$t('settings.visionInline')} {settings.vision_enabled ? $t('common.on') : $t('common.off')},
+        {$t('settings.maxStepsInline')} {settings.max_agent_steps}.
       </p>
     </div>
   {:else}
-    <div class="panel p-6 text-sm text-dim animate-pulse">Loading settings…</div>
+    <div class="panel p-6 text-sm text-dim animate-pulse">{$t('settings.loading')}</div>
   {/if}
 </div>
