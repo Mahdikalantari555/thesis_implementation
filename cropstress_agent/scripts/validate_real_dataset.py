@@ -41,6 +41,7 @@ import json
 import math
 import platform
 import resource
+import subprocess
 import sys
 import time
 import traceback
@@ -53,7 +54,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 SPECTRAL_BANDS = ("blue", "green", "red", "nir", "swir1", "swir2", "lst")
 INDEX_NAMES = ("ndvi", "savi", "ndmi", "ndwi", "evi", "msi")
 
@@ -67,6 +68,61 @@ DISCLAIMER = (
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _git_provenance() -> Dict[str, Any]:
+    """Return honest repository identity, including explicit failure reasons."""
+    try:
+        sha_proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "git_sha": None,
+            "git_sha_reason": f"git invocation unavailable: {exc!r}",
+            "git_dirty": None,
+            "git_dirty_reason": "git status unavailable because git invocation failed",
+        }
+    sha = sha_proc.stdout.strip()
+    if sha_proc.returncode != 0 or len(sha) < 7 or any(c not in "0123456789abcdef" for c in sha.lower()):
+        reason = (sha_proc.stderr or sha_proc.stdout or "git rev-parse returned no SHA").strip()
+        return {
+            "git_sha": None,
+            "git_sha_reason": reason,
+            "git_dirty": None,
+            "git_dirty_reason": "git status unavailable because repository identity failed",
+        }
+    try:
+        status_proc = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=normal"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if status_proc.returncode == 0:
+            dirty = bool(status_proc.stdout)
+            dirty_reason = None
+        else:
+            dirty = None
+            dirty_reason = (
+                status_proc.stderr or status_proc.stdout or "git status failed"
+            ).strip()
+    except Exception as exc:  # noqa: BLE001
+        dirty = None
+        dirty_reason = f"git status unavailable: {exc!r}"
+    return {
+        "git_sha": sha,
+        "git_sha_reason": None,
+        "git_dirty": dirty,
+        "git_dirty_reason": dirty_reason,
+    }
 
 
 class Report:
@@ -267,10 +323,13 @@ def check_qa(prov, dates: List[str], rep: Report) -> None:
 
 
 def check_indices(prov, dates: List[str], rep: Report) -> None:
-    from app.science.indices import REGISTRY, REGISTRY_VERSION, compute_index
-    from app.science.calibration import VALID_RANGES
+    from app.science.indices import (
+        REGISTRY,
+        REGISTRY_VERSION,
+        compute_index,
+        compute_index_unclipped,
+    )
 
-    bounds = VALID_RANGES["index"]
     for d in dates:
         scene = prov.get_scene(d)
         stack = {}
@@ -286,29 +345,71 @@ def check_indices(prov, dates: List[str], rep: Report) -> None:
                         f"— index not computable, no fabrication", date=d)
                 continue
             src = {b: stack[b] for b in definition.required_bands}
+            raw = compute_index_unclipped(name, src)
             out = compute_index(name, src)
             inputs_valid = np.isfinite(src[definition.required_bands[0]])
             for b in definition.required_bands[1:]:
                 inputs_valid &= np.isfinite(src[b])
             fabricated = np.isfinite(out) & ~inputs_valid
             n_fab = int(np.count_nonzero(fabricated))
-            finite = out[np.isfinite(out)]
-            oor = float(np.mean((finite < bounds[0]) | (finite > bounds[1]))) if finite.size else 0.0
+
+            lo, hi = definition.valid_range
+            finite_mask = np.isfinite(raw)
+            finite_raw = raw[finite_mask]
+            finite_out = out[np.isfinite(out)]
+            # Ignore only machine-rounding overshoot at a boundary. Clipping is
+            # still counted below so a reviewer can see that it happened.
+            tolerance = 16.0 * np.finfo(np.float64).eps * max(1.0, abs(lo), abs(hi))
+            violation_mask = finite_mask & ((raw < lo - tolerance) | (raw > hi + tolerance))
+            clipped_mask = finite_mask & (raw != out)
+            n_violations = int(np.count_nonzero(violation_mask))
+            n_clipped = int(np.count_nonzero(clipped_mask))
+            preclip_oor = n_violations / finite_raw.size if finite_raw.size else 0.0
+            clipped_fraction = n_clipped / finite_raw.size if finite_raw.size else 0.0
+
             status = "pass"
-            detail = (f"{d}/{name}: n={out.size}, nan={int(np.count_nonzero(~np.isfinite(out)))}, "
-                      f"min={finite.min() if finite.size else None}, "
-                      f"max={finite.max() if finite.size else None}, "
-                      f"out_of_range_fraction={oor:.6f}")
+            detail = (
+                f"{d}/{name}: n={out.size}, nan={int(np.count_nonzero(~np.isfinite(out)))}, "
+                f"raw_min={finite_raw.min() if finite_raw.size else None}, "
+                f"raw_max={finite_raw.max() if finite_raw.size else None}, "
+                f"valid_range={definition.valid_range}, clipped={n_clipped}, "
+                f"preclip_out_of_range_fraction={preclip_oor:.6f}"
+            )
             if n_fab:
                 status = "fail"
                 detail += (f" — FABRICATED VALUES: {n_fab} finite outputs where inputs "
                            f"were invalid (NaN propagation broken)")
-            elif oor > 0.01:
-                status = "warn"
-                detail += f" — {oor:.2%} outside plausible index range {bounds}"
-            rep.add("index_values", status, detail, date=d, index=name,
-                    version=definition.version, fabricated=n_fab,
-                    out_of_range_fraction=round(oor, 6))
+            elif n_violations:
+                # A widespread violation is a likely gross scale/calibration
+                # defect. Smaller tails still cannot be reported as a clean pass.
+                status = "fail" if preclip_oor > 0.5 else "warn"
+                detail += (
+                    f" — {n_violations} UNCLIPPED value(s) outside {name}'s registry "
+                    f"range {definition.valid_range}; clipped output alone would conceal this"
+                )
+            elif n_clipped:
+                detail += (
+                    f" — {n_clipped} boundary clip(s) were within floating-point tolerance; "
+                    "no pre-clipping range violation fabricated"
+                )
+            rep.add(
+                "index_values",
+                status,
+                detail,
+                date=d,
+                index=name,
+                version=definition.version,
+                valid_range=list(definition.valid_range),
+                fabricated=n_fab,
+                preclip_out_of_range_count=n_violations,
+                preclip_out_of_range_fraction=round(preclip_oor, 6),
+                clipped_count=n_clipped,
+                clipped_fraction=round(clipped_fraction, 6),
+                raw_min=float(finite_raw.min()) if finite_raw.size else None,
+                raw_max=float(finite_raw.max()) if finite_raw.size else None,
+                clipped_min=float(finite_out.min()) if finite_out.size else None,
+                clipped_max=float(finite_out.max()) if finite_out.size else None,
+            )
     rep.add("index_registry", "pass", f"registry version {REGISTRY_VERSION}",
             registry_version=REGISTRY_VERSION)
 
@@ -453,7 +554,7 @@ def check_export_correctness(prov, dates: List[str], rep: Report, rng,
             rep.add("export_windowed_reads", "fail",
                     f"{d}/{band}: windowed chunk reads differ from the full read at "
                     f"{n_bad}/{take} sampled pixels (max |diff|={float(diff.max()) if diff.size else 0:.3e})",
-                    date=d)
+                    date=d, sample_size=take)
     if mismatches == 0:
         rep.add("export_windowed_reads", "pass",
                 f"{d}: {take} sampled pixels; chunked windowed reads are bit-identical "
@@ -497,6 +598,11 @@ def build_provider(args) -> Tuple[Any, str, Dict[str, Any]]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    effective_argv = (
+        list(sys.argv)
+        if argv is None
+        else [str(Path(__file__).resolve()), *[str(value) for value in argv]]
+    )
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", required=True, help="GeoData Engine-compatible dataset root")
@@ -520,6 +626,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     fatal: Optional[str] = None
     dataset: Dict[str, Any] = {}
     kind = "unknown"
+    checked_dates: Optional[List[str]] = None
     n_dates = 0
     n_dates_available: Optional[int] = None
     prov = None
@@ -548,6 +655,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     f"{len(unreadable_dates)} scene(s) excluded from raster "
                     f"stages (no readable grid, e.g. zarr-only): {unreadable_dates[:10]}")
         dates = (readable_dates or all_dates)[: max(1, args.dates)]
+        checked_dates = list(dates) if dates else None
         n_dates = len(dates)
 
         for stage, fn in (
@@ -574,11 +682,49 @@ def main(argv: Optional[List[str]] = None) -> int:
     ram_mb = round(ru.ru_maxrss / 1024.0, 1) if platform.system() != "Darwin" \
         else round(ru.ru_maxrss / (1024.0 * 1024.0), 1)
     total_s = round(time.perf_counter() - t0, 2)
+    git_meta = _git_provenance()
+    dataset_root = str(Path(args.root).expanduser().resolve()) if args.root else None
+    dataset_root_reason = None if dataset_root is not None else "--root was not provided"
+    product = dataset.get("product") or args.product
+    product_reason = (
+        None
+        if product is not None
+        else "product was absent from both --product and dataset metadata"
+    )
+    sampled = [
+        int(c["sample_size"])
+        for c in rep.checks
+        if c.get("id") == "export_windowed_reads" and c.get("sample_size") is not None
+    ]
+    sample_n = max(sampled) if sampled else None
+    sample_n_reason = (
+        None
+        if sample_n is not None
+        else "export pixel sample was not available (stage failed, was skipped, or had no candidates)"
+    )
 
     report: Dict[str, Any] = {
         "tool": "validate_real_dataset.py",
         "tool_version": TOOL_VERSION,
         "generated_at": _now(),
+        "seed": args.seed,
+        "argv": effective_argv,
+        **git_meta,
+        "dataset_root": dataset_root,
+        "dataset_root_reason": dataset_root_reason,
+        "product": product,
+        "product_reason": product_reason,
+        "dates_checked": checked_dates,
+        "dates_checked_reason": (
+            None if checked_dates is not None else "no readable acquisition dates were selected"
+        ),
+        "n": sample_n,
+        "n_reason": sample_n_reason,
+        "n_definition": (
+            "pixels sampled for windowed-versus-full export equality on the first checked date"
+        ),
+        "n_requested_max": args.max_pixels,
+        "wall_time_seconds": total_s,
         "dataset": dataset,
         "dataset_kind": kind,
         "n_dates_available": n_dates_available,
@@ -647,7 +793,11 @@ def _summary_md(report: Dict[str, Any]) -> str:
         f"v{report['tool_version']}",
         f"- Dataset: `{ds.get('root')}` · id: `{ds.get('dataset_id')}` · "
         f"kind: **{report['dataset_kind']}** · product: `{ds.get('product')}`",
-        f"- Dates checked: {report['n_dates_checked']}",
+        f"- Dates checked: {report['n_dates_checked']} (`{report.get('dates_checked')}`)",
+        f"- Reproducibility: seed `{report.get('seed')}` · git `{report.get('git_sha')}` · "
+        f"n `{report.get('n')}` ({report.get('n_definition')}) · "
+        f"wall time `{report.get('wall_time_seconds')}` s",
+        f"- Argv: `{report.get('argv')}`",
         f"- Status: **{report['status'].upper()}** — "
         f"{report['counts']['pass']} pass / {report['counts']['warn']} warn / "
         f"{report['counts']['fail']} fail",

@@ -199,12 +199,16 @@ REGISTRY: Dict[str, IndexDefinition] = {
 # --------------------------------------------------------------------------- #
 
 
-def compute_index(name: str, bands: BandDict, params: Optional[Dict[str, Any]] = None) -> np.ndarray:
-    """Compute an index by name from calibrated band arrays.
+def compute_index_unclipped(
+    name: str,
+    bands: BandDict,
+    params: Optional[Dict[str, Any]] = None,
+) -> np.ndarray:
+    """Compute raw index values before registry-range clipping.
 
-    Raises ``KeyError`` for an unknown index and :class:`MissingBandError`
-    (also a ``KeyError``) when a required band is absent. NaN semantics per
-    the module docstring.
+    This audit-facing API applies the same band and parameter validation as
+    :func:`compute_index`. It exists so validation can detect calibration or
+    scaling defects that the normal clipped product would otherwise conceal.
     """
     if name not in REGISTRY:
         raise KeyError(f"Unknown index '{name}'. Available: {sorted(REGISTRY)}")
@@ -218,8 +222,19 @@ def compute_index(name: str, bands: BandDict, params: Optional[Dict[str, Any]] =
         if unknown:
             raise ValueError(f"index '{name}' has no parameters {sorted(unknown)}")
         merged.update(params)
-    out = definition.fn(bands, merged)
-    lo, hi = definition.valid_range
+    return np.asarray(definition.fn(bands, merged), dtype=np.float64)
+
+
+def compute_index(name: str, bands: BandDict, params: Optional[Dict[str, Any]] = None) -> np.ndarray:
+    """Compute and clip an index to its registry definition's valid range.
+
+    Raises ``KeyError`` for an unknown index and :class:`MissingBandError`
+    (also a ``KeyError``) when a required band is absent. NaN semantics per
+    the module docstring. Validation code that must inspect values hidden by
+    clipping uses :func:`compute_index_unclipped` first.
+    """
+    out = compute_index_unclipped(name, bands, params=params)
+    lo, hi = REGISTRY[name].valid_range
     return np.clip(out, lo, hi)
 
 

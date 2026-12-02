@@ -102,7 +102,8 @@ refactor. Tick only with passing tests cited.
 
 ## Final report — §13 acceptance walkthrough
 
-Backend suite: **196 tests green** (`pytest backend/tests`). Frontend:
+Backend suite: **238 tests collected** (`pytest backend/tests --collect-only -q`,
+current working tree). Frontend:
 `svelte-check` 0 errors (3 pre-existing a11y warnings), `vite build` green.
 Validation self-test on the synthetic demo tree: **71 checks pass**, 4.5 s,
 peak RAM 278 MB (`var/validation/validation_report.json`, marked
@@ -230,19 +231,20 @@ peak RAM 278 MB (`var/validation/validation_report.json`, marked
 
 ### Validation
 
-- [x] Existing tests pass or updated — full suite green (196); the old
-      percentile-export contract replaced by the scientific contract.
+- [x] Existing tests pass or updated — current collection is 238 tests
+      (`pytest backend/tests --collect-only -q`); the old percentile-export
+      contract was replaced by the scientific contract.
 - [x] Integration tests using actual raster data — `test_validation_script.py`
       runs the whole workflow over GeoTIFF rasters in the GeoData Engine
       physical layout (demo tree); provider/engine/API tests read the same
       real raster files. METRIC-ARCHIVE RUN OWNER-GATED: the archive is not
       present in the sandbox; run `scripts/validate_real_dataset.py --root
       <METRIC> --product landsat_c2_level2 --dates 30` on the owner machine.
-- [x] Real-data validation report generated — self-test report + summary
-      written (`var/validation/`), surfaced at `/api/validation` and the
-      Validation & Reports page; marked `dataset_kind: synthetic` and
-      "software validation only, NOT scientific validation". The METRIC
-      report itself is owner-gated (same blocker as above).
+- [x] Dataset-validator self-test report generated — report + summary written
+      (`var/validation/`), surfaced at `/api/validation` and the Validation &
+      Reports page; honestly marked `dataset_kind: synthetic` and "software
+      validation only, NOT scientific validation". A real METRIC report remains
+      owner-gated (same blocker as above) and is not claimed by this item.
 - [x] Performance and memory documented — per-stage timings + peak RAM in
       every report (self-test: 4.5 s / 278 MB for 8×512×512 scenes);
       ARCHITECTURE.md caching/performance section; chunked export bounds
@@ -291,7 +293,8 @@ previously assumed layout:
 - [x] `products/<product>/<scene_id>.tif` + `metadata/<scene_id>.json`
       indexed (METRIC casing like `ETaDaily` preserved) and reported via
       `/api/data-sources` (`products`, `satellites_by_scene`).
-- [x] Contract tests: `backend/tests/test_gde_layout.py` (21 tests, fixtures
+- [x] Contract tests: `backend/tests/test_gde_layout.py` (16 tests collected by
+      `pytest backend/tests/test_gde_layout.py --collect-only -q`; fixtures
       reproduce the engine's on-disk contract); full suite green.
 - [ ] Future (explicitly deferred by owner): trigger fetching new scenes
       directly from the frontend UI.

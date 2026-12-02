@@ -7,7 +7,7 @@ scales become comparable. Everything is deterministic given ``seed``.
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -88,20 +88,31 @@ def lof_scores(
     seed: int = DEFAULT_SEED,
     n_neighbors: int = 20,
     max_fit: int = 4000,
-) -> np.ndarray:
-    """Local Outlier Factor scores (fit on a capped subsample).
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Return LOF scores plus the estimator/fallback actually used.
 
-    Returns ``score_samples`` where *higher = more anomalous* (verified
-    empirically for novelty=True on field-normalized features; contiguous
-    anomaly patches are density-compact, so LOF alone is a weak voter — the
-    ensemble relies on it only when it clearly agrees).
+    ``fallback`` is ``None`` only when fitted LOF scores were returned without
+    repair. A fit/``score_samples`` failure returns zero scores and an explicit
+    marker; callers must propagate this record rather than describing the zeros
+    as fitted LOF output.
     """
     from sklearn.neighbors import LocalOutlierFactor
 
     Xc = _nan_cols(X)
     n = Xc.shape[0]
+    provenance: Dict[str, Any] = {
+        "method": "lof",
+        "estimator": "local_outlier_factor",
+        "fallback": None,
+        "reason": None,
+    }
     if n <= 2:
-        return np.zeros(n)
+        provenance.update(
+            estimator="zero_scores",
+            fallback="zero_scores",
+            reason=f"insufficient_samples: n={n}, need at least 3",
+        )
+        return np.zeros(n), provenance
     k = min(n_neighbors, n - 1)
     if n > max_fit:
         rng = np.random.default_rng(seed)
@@ -112,30 +123,51 @@ def lof_scores(
     clf = LocalOutlierFactor(
         n_neighbors=k, novelty=True, contamination="auto", p=2
     )
-    clf.fit(fit_X)
     try:
+        clf.fit(fit_X)
         scores = np.asarray(clf.score_samples(Xc), dtype=np.float64)
-    except Exception:
-        scores = np.zeros(n)
+    except Exception as exc:  # estimator boundary: failure is returned as provenance
+        provenance.update(
+            estimator="zero_scores",
+            fallback="zero_scores",
+            reason=f"{type(exc).__name__}: {exc}"[:400],
+        )
+        return np.zeros(n), provenance
     # Guard against numerical blow-ups on points far outside the training
     # support (they carry no useful ranking information).
     finite = np.isfinite(scores)
     if not finite.all():
         fill = np.median(scores[finite]) if finite.any() else 0.0
         scores = np.where(finite, scores, fill)
-    return scores
+        provenance.update(
+            fallback="finite_median_fill",
+            reason=f"replaced {int((~finite).sum())} non-finite score(s)",
+        )
+    return scores, provenance
 
 
 def robust_mahalanobis_scores(
     X: np.ndarray, seed: int = DEFAULT_SEED, max_fit: int = 2000
-) -> np.ndarray:
-    """Robust Mahalanobis distance via Minimum Covariance Determinant."""
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Return Mahalanobis scores and the covariance estimator actually used."""
     from sklearn.covariance import MinCovDet
 
     Xc = _nan_cols(X)
     n = Xc.shape[0]
-    if n < max(8, Xc.shape[1] + 2):
-        return np.zeros(n)
+    provenance: Dict[str, Any] = {
+        "method": "mahalanobis",
+        "estimator": "minimum_covariance_determinant",
+        "fallback": None,
+        "reason": None,
+    }
+    min_samples = max(8, Xc.shape[1] + 2)
+    if n < min_samples:
+        provenance.update(
+            estimator="zero_scores",
+            fallback="zero_scores",
+            reason=f"insufficient_samples: n={n}, need at least {min_samples}",
+        )
+        return np.zeros(n), provenance
     if n > max_fit:
         rng = np.random.default_rng(seed)
         idx = rng.choice(n, size=max_fit, replace=False)
@@ -146,53 +178,111 @@ def robust_mahalanobis_scores(
         mcd = MinCovDet(support_fraction=0.75, random_state=seed)
         mcd.fit(fit_X)
         d = mcd.mahalanobis(Xc)
-    except Exception:
-        # Fall back to regularized covariance
+    except Exception as mcd_exc:
         from sklearn.covariance import EmpiricalCovariance
 
         try:
             ec = EmpiricalCovariance().fit(fit_X)
             d = ec.mahalanobis(Xc)
-        except Exception:
-            return np.zeros(n)
+            provenance.update(
+                estimator="empirical_covariance",
+                fallback="empirical_covariance",
+                reason=f"minimum_covariance_determinant failed: {type(mcd_exc).__name__}: {mcd_exc}"[:400],
+            )
+        except Exception as empirical_exc:
+            provenance.update(
+                estimator="zero_scores",
+                fallback="zero_scores",
+                reason=(
+                    f"minimum_covariance_determinant failed: {type(mcd_exc).__name__}: {mcd_exc}; "
+                    f"empirical_covariance failed: {type(empirical_exc).__name__}: {empirical_exc}"
+                )[:400],
+            )
+            return np.zeros(n), provenance
     d = np.asarray(d, dtype=np.float64)
-    return np.where(np.isfinite(d), d, 0.0)
+    finite = np.isfinite(d)
+    if not finite.all():
+        d = np.where(finite, d, 0.0)
+        prior = provenance.get("fallback")
+        provenance["fallback"] = (
+            f"{prior}+nonfinite_to_zero" if prior else "nonfinite_to_zero"
+        )
+        detail = f"replaced {int((~finite).sum())} non-finite distance(s)"
+        provenance["reason"] = (
+            f"{provenance['reason']}; {detail}" if provenance.get("reason") else detail
+        )
+    return d, provenance
+
+
+def causal_temporal_deviation_scores(
+    series: np.ndarray,
+    valid_dates: Optional[np.ndarray] = None,
+    min_history: int = 2,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Past-only robust temporal scores with leave-current-date-out baselines.
+
+    For row ``i``, statistics use only valid rows ``< i``. The current row and
+    every future row are excluded, so appending a later acquisition cannot
+    alter an earlier score. A score is ``NaN`` (absent) when the current scene
+    is not QA-valid, fewer than ``min_history`` finite prior observations exist
+    for that patch, or historical spread cannot be estimated. ``history_n``
+    records the number of finite baseline observations for every date/patch.
+    """
+    s = np.asarray(series, dtype=np.float64)
+    if s.ndim != 2:
+        raise ValueError("series must be (n_dates, n_samples)")
+    if min_history < 2:
+        raise ValueError("min_history must be at least 2 to estimate temporal spread")
+    n_dates, n_samples = s.shape
+    if valid_dates is None:
+        valid = np.ones(n_dates, dtype=bool)
+    else:
+        valid = np.asarray(valid_dates, dtype=bool)
+        if valid.shape != (n_dates,):
+            raise ValueError("valid_dates must have shape (n_dates,)")
+
+    scores = np.full((n_dates, n_samples), np.nan, dtype=np.float64)
+    history_n = np.zeros((n_dates, n_samples), dtype=np.int32)
+    for i in range(n_dates):
+        prior_rows = valid[:i]
+        if prior_rows.any():
+            history = s[:i][prior_rows]
+            counts = np.isfinite(history).sum(axis=0)
+            history_n[i] = counts
+        else:
+            continue
+        if not valid[i]:
+            continue
+        with np.errstate(invalid="ignore", divide="ignore"):
+            med = np.nanmedian(history, axis=0)
+            mad = np.nanmedian(np.abs(history - med), axis=0)
+            robust_scale = 1.4826 * mad
+            std = np.nanstd(history, axis=0)
+        scale = np.where(
+            np.isfinite(robust_scale) & (robust_scale > EPS),
+            robust_scale,
+            std,
+        )
+        assessable = (
+            (counts >= min_history)
+            & np.isfinite(s[i])
+            & np.isfinite(med)
+            & np.isfinite(scale)
+            & (scale > EPS)
+        )
+        scores[i, assessable] = np.abs(
+            (s[i, assessable] - med[assessable]) / scale[assessable]
+        )
+    return scores, history_n
 
 
 def temporal_deviation_scores(
     series: np.ndarray,
     valid_dates: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Robust z-score of each date against the per-sample temporal median.
-
-    Parameters
-    ----------
-    series:
-        Array (n_dates, n_samples) of a univariate index (e.g. NDVI).
-    valid_dates:
-        Optional boolean mask (n_dates,) marking usable observations.
-
-    Returns
-    -------
-    (n_dates, n_samples) absolute robust z-scores (0 for invalid dates).
-    """
-    s = np.asarray(series, dtype=np.float64)
-    if s.ndim != 2:
-        raise ValueError("series must be (n_dates, n_samples)")
-    n_d, n_s = s.shape
-    if valid_dates is None:
-        valid_dates = np.ones(n_d, dtype=bool)
-    else:
-        valid_dates = np.asarray(valid_dates, dtype=bool)
-    usable = s[valid_dates] if valid_dates.any() else s
-    med = np.nanmedian(usable, axis=0)
-    mad = np.nanmedian(np.abs(usable - med), axis=0)
-    scale = 1.4826 * mad
-    scale = np.where(scale < EPS, np.nanstd(usable, axis=0) + EPS, scale)
-    z = np.abs((s - med) / (scale + EPS))
-    z = np.where(np.isfinite(z), z, 0.0)
-    z[~valid_dates, :] = 0.0
-    return z
+    """Compatibility wrapper for causal past-only temporal scores."""
+    scores, _history_n = causal_temporal_deviation_scores(series, valid_dates)
+    return scores
 
 
 def temporal_trend_slopes(series: np.ndarray, x: np.ndarray) -> np.ndarray:

@@ -21,7 +21,8 @@
 
   const TYPE_COLORS: Record<string, string> = {
     spectral_anomaly: '#fbbf24',
-    temporal_growth_anomaly: '#f472b6',
+    ndvi_trend_deviation: '#f472b6',
+    temporal_growth_anomaly: '#f472b6', // deprecated report alias
     spatial_anomaly: '#a78bfa',
     persistent_anomaly: '#fb7185',
     uncertain_observation: '#94a3b8'
@@ -210,6 +211,7 @@
             paint: {
               'fill-color': ['match', ['get', 'anomaly_type'],
                 'spectral_anomaly', TYPE_COLORS.spectral_anomaly,
+                'ndvi_trend_deviation', TYPE_COLORS.ndvi_trend_deviation,
                 'temporal_growth_anomaly', TYPE_COLORS.temporal_growth_anomaly,
                 'spatial_anomaly', TYPE_COLORS.spatial_anomaly,
                 'persistent_anomaly', TYPE_COLORS.persistent_anomaly,
@@ -224,6 +226,7 @@
             paint: {
               'line-color': ['match', ['get', 'anomaly_type'],
                 'spectral_anomaly', TYPE_COLORS.spectral_anomaly,
+                'ndvi_trend_deviation', TYPE_COLORS.ndvi_trend_deviation,
                 'temporal_growth_anomaly', TYPE_COLORS.temporal_growth_anomaly,
                 'spatial_anomaly', TYPE_COLORS.spatial_anomaly,
                 'persistent_anomaly', TYPE_COLORS.persistent_anomaly,

@@ -276,7 +276,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
 
     @app.get("/api/overview")
     def overview() -> Dict[str, Any]:
-        """Dashboard metrics — all from the demo data provider (synthetic)."""
+        """Dashboard metrics from the configured provider with explicit provenance."""
         try:
             scenes = provider().list_scenes()
             fields = provider().list_fields()
@@ -296,16 +296,22 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 for s in scenes
             ]
 
-            # quality flags
+            # Quality state comes from decoded QA. Missing QA remains unknown;
+            # a manifest omission is never converted to 0% cloud / clear.
             quality = []
             for s in scenes:
-                q = s.quality
-                if getattr(q, "cloud_fraction", 0) or getattr(q, "missing_fields", None):
+                qa_record = provider().qa_summary(s.date)
+                state = qa_record.get("temporal_validity", "unknown")
+                cloud_fraction = qa_record.get("cloud_fraction")
+                if state != "clear" or cloud_fraction or s.quality.missing_fields:
                     quality.append({
                         "date": s.date,
-                        "cloud_fraction": getattr(q, "cloud_fraction", 0.0),
-                        "flag": getattr(q, "flag", "good"),
-                        "missing_fields": getattr(q, "missing_fields", None),
+                        "cloud_fraction": cloud_fraction,
+                        "cloud_fraction_source": qa_record.get("cloud_fraction_source"),
+                        "flag": state,
+                        "validity_state": state,
+                        "reason": qa_record.get("reason"),
+                        "missing_fields": s.quality.missing_fields,
                     })
 
             return {
@@ -1043,6 +1049,16 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             exported_extent = None
 
         info = prov.provider_info()
+        detector_records: List[Dict[str, Any]] = []
+        if det is not None:
+            for score_name in det.method_ranks:
+                record = dict(det.method_provenance.get(score_name) or {})
+                record.setdefault("method", score_name)
+                record.setdefault("estimator", score_name)
+                record.setdefault("fallback", None)
+                record.setdefault("reason", None)
+                record["score_name"] = score_name
+                detector_records.append(record)
         provenance: Dict[str, Any] = {
             "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "endpoint": "/api/export/pixels",
@@ -1081,7 +1097,9 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                     "engine": "cropstress-detection-ensemble-v1",
                     "mode": det.mode,
                     "granularity": f"patch_{det.patch_size}px",
-                    "methods": list(det.method_ranks.keys()),
+                    "methods": detector_records,
+                    "score_columns": list(det.method_ranks.keys()),
+                    "fallbacks": [record for record in detector_records if record["fallback"]],
                     "threshold": det.threshold,
                     "min_agreement": det.min_agreement,
                     "note": (

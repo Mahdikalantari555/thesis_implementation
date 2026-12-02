@@ -159,11 +159,68 @@ def test_export_with_detection_evidence(client, settings):
     assert body["detection_available"] is True
     det = body["provenance"]["detection"]
     assert det["granularity"] == "patch_8px"
-    assert "robust_zscore" in det["methods"]
+    assert "robust_zscore" in det["score_columns"]
+    method_records = {record["score_name"]: record for record in det["methods"]}
+    assert method_records["robust_zscore"]["estimator"] == "median_mad"
     assert "NOT verified stress labels" in det["note"]
     rows = _read_csv(client, body)
     assert "anomaly_score" in rows[0]
     assert "rank_robust_zscore" in rows[0]
+
+
+def test_export_provenance_names_actual_fallback_estimators(settings, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+    from sklearn.covariance import MinCovDet
+    from sklearn.neighbors import LocalOutlierFactor
+
+    import app.agent as agent_pkg
+    from app.api import create_app
+    from app.providers.factory import create_provider
+
+    # create_app uses a process-level service cache. Isolate this forced-fallback
+    # app from the module-scoped API client so it cannot reuse precomputed scores.
+    monkeypatch.setattr(agent_pkg, "_services", None)
+
+    def fail_lof_scores(self, values):  # noqa: ARG001
+        raise RuntimeError("forced LOF scoring failure")
+
+    def fail_mcd_fit(self, values):  # noqa: ARG001
+        raise RuntimeError("forced MCD fit failure")
+
+    monkeypatch.setattr(LocalOutlierFactor, "score_samples", fail_lof_scores)
+    monkeypatch.setattr(MinCovDet, "fit", fail_mcd_fit)
+    isolated = replace(
+        settings,
+        db_path=tmp_path / "fallbacks.db",
+        evidence_dir=tmp_path / "evidence",
+        cache_dir=tmp_path / "cache",
+    )
+    date = create_provider(isolated).scene_dates()[0]
+
+    with TestClient(create_app(isolated)) as fallback_client:
+        response = fallback_client.get(
+            f"/api/export/pixels?date={date}&max_pixels=25&include_detection=true"
+        )
+    assert response.status_code == 200
+    detection = response.json()["provenance"]["detection"]
+    records = {record["score_name"]: record for record in detection["methods"]}
+
+    lof = records["local_outlier_factor"]
+    assert lof["method"] == "lof"
+    assert lof["estimator"] == "zero_scores"
+    assert lof["fallback"] == "zero_scores"
+    assert "forced LOF scoring failure" in lof["reason"]
+
+    mahalanobis = records["robust_mahalanobis"]
+    assert mahalanobis["method"] == "mahalanobis"
+    assert mahalanobis["estimator"] == "empirical_covariance"
+    assert mahalanobis["fallback"] == "empirical_covariance"
+    assert "forced MCD fit failure" in mahalanobis["reason"]
+    assert {record["score_name"] for record in detection["fallbacks"]} >= {
+        "local_outlier_factor", "robust_mahalanobis"
+    }
 
 
 def test_export_scene_scope_has_more_candidates(client, settings):

@@ -82,6 +82,26 @@ def test_field_mask(provider):
     assert fm.max() == 12 and fm.min() == 0
 
 
+def test_scene_cloud_fraction_is_decoded_from_qa(provider):
+    cloudy_date = next(
+        date
+        for date in provider.scene_dates()
+        if np.any(provider.read_band(date, "qa") == 1)
+    )
+    qa = provider.read_band(cloudy_date, "qa")
+    expected = float(np.mean(qa == 1))
+
+    summary = provider.qa_summary(cloudy_date)
+
+    assert summary["cloud_fraction_source"] == "qa_categorical"
+    assert summary["cloud_fraction"] == pytest.approx(expected, abs=1e-6)
+    assert summary["temporal_validity"] in {"clear", "flagged"}
+    assert provider.get_scene(cloudy_date).quality.cloud_fraction == pytest.approx(
+        expected, abs=1e-6
+    )
+    assert provider.get_scene(cloudy_date).quality.flag == summary["temporal_validity"]
+
+
 def test_missing_scene_raises(provider):
     from app.providers.base import SceneNotFoundError
 

@@ -3,6 +3,62 @@
 from __future__ import annotations
 
 
+def test_complete_engine_trace_is_partial_without_independent_evidence():
+    from app.agent.runner import EvidenceEvaluator
+
+    trace = [
+        {"kind": "tool", "tool": "run_anomaly_detection", "ok": True,
+         "result": {"evidence_source": {
+             "name": "anomaly engine", "type": "detection_engine",
+             "independent_of_detection": False,
+         }}},
+        {"kind": "tool", "tool": "extract_anomaly_regions", "ok": True},
+        {"kind": "tool", "tool": "read_field_timeseries", "ok": True},
+        {"kind": "tool", "tool": "generate_visual_evidence", "ok": True,
+         "result": {"evidence_source": {
+             "name": "rendered anomaly output", "type": "rendered_engine_output",
+             "independent_of_detection": False,
+         }}},
+    ]
+
+    evaluation = EvidenceEvaluator().evaluate("investigate_field", trace)
+
+    assert evaluation["trace_completeness"] == 1.0
+    assert "coverage" not in evaluation
+    assert evaluation["verdict"] == "partial_evidence"
+    assert evaluation["corroborated"] is False
+    assert evaluation["independent_evidence_sources"] == []
+    assert "No independent agronomic evidence" in evaluation["independence_gap"]
+    assert evaluation["l4_validated"] is False
+
+
+def test_explicit_independent_source_allows_corroborated_verdict():
+    from app.agent.runner import EvidenceEvaluator
+
+    trace = [
+        {"kind": "tool", "tool": "run_anomaly_detection", "ok": True},
+        {"kind": "tool", "tool": "extract_anomaly_regions", "ok": True},
+        {"kind": "tool", "tool": "read_field_timeseries", "ok": True},
+        {"kind": "tool", "tool": "generate_visual_evidence", "ok": True},
+        {
+            "kind": "independent_evidence",
+            "evidence_source": {
+                "name": "expert annotation ANN-42",
+                "type": "expert_annotation",
+                "independent_of_detection": True,
+            },
+        },
+    ]
+
+    evaluation = EvidenceEvaluator().evaluate("investigate_field", trace)
+
+    assert evaluation["verdict"] == "corroborated_evidence"
+    assert evaluation["independence_gap"] is None
+    assert evaluation["independent_evidence_sources"] == [
+        {"name": "expert annotation ANN-42", "type": "expert_annotation"}
+    ]
+
+
 def test_full_investigation_and_report(agent_services):
     runner = agent_services.runner()
     result = runner.run("Investigate field R12-06 growth")
@@ -56,6 +112,10 @@ def test_evidence_evaluation_present(agent_services):
     runner = agent_services.runner()
     result = runner.run("Explain the flagged region in field R12-09")
     ev = result.evidence
-    assert ev["verdict"] in ("sufficient_evidence", "partial_evidence", "insufficient_evidence")
+    assert ev["verdict"] in ("corroborated_evidence", "partial_evidence", "insufficient_evidence")
     assert 0 < ev["confidence"] <= 1
     assert isinstance(ev["covered"], list)
+    assert "trace_completeness" in ev
+    assert "coverage" not in ev
+    assert ev["verdict"] == "partial_evidence"
+    assert ev["independence_gap"]

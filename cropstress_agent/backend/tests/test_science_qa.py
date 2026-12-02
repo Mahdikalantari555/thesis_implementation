@@ -216,6 +216,8 @@ def test_summarize_qa_record():
     assert rec["config"]["min_confidence"] == "medium"
     assert rec["n_pixels"] == 4
     assert rec["valid_fraction"] == 0.5
+    assert rec["cloud_fraction"] == 0.5
+    assert rec["cloud_fraction_source"] == "qa_pixel"
     assert rec["condition_fractions"]["cloud"] == 0.5
     assert rec["condition_fractions"]["clear"] == 0.5
     assert rec["condition_fractions"]["cloud_confidence"]["none"] == 0.75

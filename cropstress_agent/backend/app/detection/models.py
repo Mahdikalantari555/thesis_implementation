@@ -8,14 +8,38 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 # Canonical anomaly classes. Detection NEVER attributes causes (water stress,
-# salinity, disease, ...) — classification describes the *pattern* only.
+# salinity, disease, phenological phase, ...) — classification describes the
+# statistic only. ``temporal_growth_anomaly`` is accepted solely as a legacy
+# alias when old caches/reports are read.
+NDVI_TREND_DEVIATION = "ndvi_trend_deviation"
+ANOMALY_TYPE_ALIASES = {
+    "temporal_growth_anomaly": NDVI_TREND_DEVIATION,
+}
 ANOMALY_TYPES = (
     "spectral_anomaly",
-    "temporal_growth_anomaly",
+    NDVI_TREND_DEVIATION,
     "spatial_anomaly",
     "persistent_anomaly",
     "uncertain_observation",
 )
+
+
+def canonical_anomaly_type(value: str) -> str:
+    """Map deprecated report/cache names to their canonical statistic name."""
+    return ANOMALY_TYPE_ALIASES.get(value, value)
+
+
+def deprecated_aliases_for(value: str) -> List[str]:
+    canonical = canonical_anomaly_type(value)
+    return [alias for alias, target in ANOMALY_TYPE_ALIASES.items() if target == canonical]
+
+
+TREND_SELECTION_DISCLOSURE = (
+    "Track slopes are fitted after anomaly detection, only within already-flagged "
+    "regions; they are descriptive post-selection statistics, not field-wide trend "
+    "or phenological-phase estimates."
+)
+
 
 METHOD_NAMES = (
     "robust_zscore",
@@ -65,6 +89,9 @@ class DetectionResult:
     patch_rc: np.ndarray         # (P,2)
     threshold: float
     min_agreement: int
+    # Per score channel, record the estimator/fallback that actually produced
+    # the values. This is export provenance, not a user-facing method label.
+    method_provenance: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
     def grid_2d(self, values: np.ndarray) -> np.ndarray:
         g = np.zeros(self.grid_shape, dtype=np.float64)
@@ -90,6 +117,7 @@ class DetectionResult:
             "threshold": self.threshold,
             "min_agreement": self.min_agreement,
             "methods": list(self.method_scores.keys()),
+            "method_provenance": self.method_provenance,
             "features": list(self.feature_names),
         }
 
@@ -118,10 +146,12 @@ class AnomalyRegion:
     notes: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
+        canonical_type = canonical_anomaly_type(self.anomaly_type)
         return {
             "id": self.id,
             "date": self.date,
-            "anomaly_type": self.anomaly_type,
+            "anomaly_type": canonical_type,
+            "deprecated_anomaly_type_aliases": deprecated_aliases_for(canonical_type),
             "score": round(float(self.score), 4),
             "confidence": round(float(self.confidence), 4),
             "geometry": self.geometry,
@@ -135,6 +165,9 @@ class AnomalyRegion:
             "first_seen": self.first_seen,
             "last_seen": self.last_seen,
             "n_dates": int(self.n_dates),
+            "trend_selection_disclosure": (
+                TREND_SELECTION_DISCLOSURE if self.track_id is not None else None
+            ),
             "stats": self.stats,
             "notes": self.notes,
         }
@@ -144,7 +177,7 @@ class AnomalyRegion:
         return cls(
             id=d["id"],
             date=d["date"],
-            anomaly_type=d["anomaly_type"],
+            anomaly_type=canonical_anomaly_type(d["anomaly_type"]),
             score=float(d["score"]),
             confidence=float(d["confidence"]),
             geometry=d["geometry"],
@@ -178,6 +211,7 @@ class Tracklet:
         return 0.0  # filled by the engine (needs total date count)
 
     def to_dict(self, total_dates: int) -> Dict[str, Any]:
+        canonical_type = canonical_anomaly_type(self.anomaly_type)
         return {
             "track_id": self.track_id,
             "field_id": self.field_id,
@@ -186,6 +220,8 @@ class Tracklet:
             "last_seen": max(self.dates) if self.dates else None,
             "n_dates": len(self.dates),
             "persistence": round(len(self.dates) / max(1, total_dates), 3),
-            "anomaly_type": self.anomaly_type,
+            "anomaly_type": canonical_type,
+            "deprecated_anomaly_type_aliases": deprecated_aliases_for(canonical_type),
+            "trend_selection_disclosure": TREND_SELECTION_DISCLOSURE,
             "best_region": self.best_region,
         }

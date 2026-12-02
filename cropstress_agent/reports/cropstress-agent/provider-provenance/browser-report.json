@@ -1,0 +1,245 @@
+{
+  "generated_at": "2026-12-02T13:17:34.777Z",
+  "browser": "HeadlessChrome/138.0.7204.0",
+  "argv": [
+    "/usr/local/bin/node",
+    "/home/user/thesis_implementation/cropstress_agent/scripts/browser_provider_gate.cjs",
+    "--mock-url",
+    "http://127.0.0.1:8011",
+    "--real-url",
+    "http://127.0.0.1:8012",
+    "--out",
+    "reports/cropstress-agent/provider-provenance"
+  ],
+  "fixture_disclosure": "The geodataengine process used the deterministic raster fixture to exercise provider.synthetic=false. This is a UI branch/runtime check only, not evidence from or validation of the real observation archive.",
+  "routes_checked": [
+    "/",
+    "/workspace",
+    "/map"
+  ],
+  "runs": [
+    {
+      "provider_case": "mock",
+      "route": "/",
+      "url": "http://127.0.0.1:8011/",
+      "expected_synthetic": true,
+      "health_provider": {
+        "name": "mock",
+        "synthetic": true,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "synthetic demo data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": "Overview",
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": false,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "bad_responses": [],
+      "screenshot": "mock-overview.png",
+      "errors": []
+    },
+    {
+      "provider_case": "mock",
+      "route": "/workspace",
+      "url": "http://127.0.0.1:8011/workspace",
+      "expected_synthetic": true,
+      "health_provider": {
+        "name": "mock",
+        "synthetic": true,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "synthetic demo data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": null,
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": true,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "bad_responses": [],
+      "screenshot": "mock-workspace.png",
+      "errors": []
+    },
+    {
+      "provider_case": "mock",
+      "route": "/map",
+      "url": "http://127.0.0.1:8011/map",
+      "expected_synthetic": true,
+      "health_provider": {
+        "name": "mock",
+        "synthetic": true,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "synthetic demo data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": null,
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": true,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [
+        {
+          "url": "http://127.0.0.1:8011/api/tiles/ndvi/2025-07-19/12/2145/1373.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8011/api/tiles/ndvi/2025-07-19/12/2143/1373.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8011/api/tiles/ndvi/2025-07-19/12/2142/1371.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8011/api/tiles/ndvi/2025-07-19/12/2142/1372.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8011/api/tiles/ndvi/2025-07-19/12/2142/1370.png",
+          "reason": "net::ERR_ABORTED"
+        }
+      ],
+      "bad_responses": [],
+      "screenshot": "mock-map.png",
+      "errors": []
+    },
+    {
+      "provider_case": "geodataengine",
+      "route": "/",
+      "url": "http://127.0.0.1:8012/",
+      "expected_synthetic": false,
+      "health_provider": {
+        "name": "geodataengine",
+        "synthetic": false,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "real observation data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": "Overview",
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": false,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "bad_responses": [],
+      "screenshot": "geodataengine-overview.png",
+      "errors": []
+    },
+    {
+      "provider_case": "geodataengine",
+      "route": "/workspace",
+      "url": "http://127.0.0.1:8012/workspace",
+      "expected_synthetic": false,
+      "health_provider": {
+        "name": "geodataengine",
+        "synthetic": false,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "real observation data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": null,
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": true,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "bad_responses": [],
+      "screenshot": "geodataengine-workspace.png",
+      "errors": []
+    },
+    {
+      "provider_case": "geodataengine",
+      "route": "/map",
+      "url": "http://127.0.0.1:8012/map",
+      "expected_synthetic": false,
+      "health_provider": {
+        "name": "geodataengine",
+        "synthetic": false,
+        "scenes": 8,
+        "fields": 12,
+        "ok": true
+      },
+      "expected_phrase": "real observation data",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": null,
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": true,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [
+        {
+          "url": "http://127.0.0.1:8012/api/tiles/ndvi/2025-07-19/12/2142/1371.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8012/api/tiles/ndvi/2025-07-19/12/2142/1372.png",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "url": "http://127.0.0.1:8012/api/tiles/ndvi/2025-07-19/12/2146/1373.png",
+          "reason": "net::ERR_ABORTED"
+        }
+      ],
+      "bad_responses": [],
+      "screenshot": "geodataengine-map.png",
+      "errors": []
+    },
+    {
+      "provider_case": "unknown",
+      "route": "/",
+      "url": "http://127.0.0.1:8011/",
+      "expected_synthetic": null,
+      "health_provider": {
+        "name": "provider-without-provenance"
+      },
+      "expected_phrase": "dataset provenance is currently unknown",
+      "expected_phrase_found": true,
+      "forbidden_phrases_found": [],
+      "title": "Overview",
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "map_canvas": false,
+      "console": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "bad_responses": [],
+      "screenshot": "unknown-overview.png",
+      "errors": []
+    }
+  ],
+  "summary": {
+    "runs": 7,
+    "console_errors": 0,
+    "page_errors": 0,
+    "failed_requests": 0,
+    "aborted_requests_on_page_close": 8,
+    "bad_responses": 0,
+    "failures": 0,
+    "ok": true
+  },
+  "failures": []
+}

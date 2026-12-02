@@ -140,15 +140,17 @@ class GeoDataProvider(ABC):
         """Verify all bands of a scene share crs/transform/dimensions."""
 
     # ------------------------------------------------------------------ #
-    # QA validity (sensor-aware; default: no QA band -> everything valid)
+    # QA validity (sensor-aware; no QA band => validity provenance unknown)
     # ------------------------------------------------------------------ #
     def qa_valid_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
         """Boolean mask of scientifically valid observations for a scene.
 
         Implementations decode the scene's QA band with the resolved
         convention (bitwise for Landsat C2 QA_PIXEL, class-based for
-        categorical conventions). The default (no QA information) marks all
-        pixels valid.
+        categorical conventions). The default returns an unmasked array for
+        compatibility with non-temporal consumers; it is *not* evidence that
+        observations are clear. ``qa_summary`` records that state as unknown,
+        and temporal scoring must exclude it.
         """
         scene = self.get_scene(date)
         if window is not None:
@@ -162,8 +164,15 @@ class GeoDataProvider(ABC):
         return {"convention": "none", "config": None, "band": None}
 
     def qa_summary(self, date: str, window: Optional[Window] = None) -> Dict[str, object]:
-        """QA decision record incl. valid fraction (reads the QA band)."""
-        return {**self.qa_metadata(date), "valid_fraction": None}
+        """QA decision record including temporal-validity provenance."""
+        return {
+            **self.qa_metadata(date),
+            "valid_fraction": None,
+            "cloud_fraction": None,
+            "cloud_fraction_source": None,
+            "temporal_validity": "unknown",
+            "reason": "QA information unavailable",
+        }
 
     def qa_water_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
         """Boolean mask of water observations (convention-aware; default False)."""

@@ -96,6 +96,11 @@ _COMPUTED_SOURCES = {
 }
 COMPUTED_BANDS = tuple(_COMPUTED_SOURCES)
 
+# Scene-level temporal eligibility is provider-derived from decoded QA. This
+# threshold preserves the previous 60% cloud cutoff while removing the old
+# manifest-default assumption that a missing value meant 0% cloud.
+MAX_TEMPORAL_CLOUD_FRACTION = 0.6
+
 RASTER_SUFFIXES = (".tif", ".tiff", ".TIF", ".TIFF")
 
 # Band names carrying flags/classes rather than physical measurements —
@@ -288,6 +293,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
         # inference) keyed by the provider date; populated by _discover_scenes.
         self._scene_records: Dict[str, Dict[str, Any]] = {}
         self._scene_cache: Dict[str, SceneMetadata] = {}
+        self._qa_summary_cache: Dict[str, Dict[str, Any]] = {}
         self._fields_cache: Optional[List[FieldInfo]] = None
         # Products written by GeoDataEngine: {product: {scene_key: {...}}}.
         self._products_index: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -712,9 +718,12 @@ class GeoDataEngineAdapter(GeoDataProvider):
             quality = SceneQuality()
             q_entry = (self.manifest.get("scenes") or {}).get(date, {}).get("quality")
             if isinstance(q_entry, dict):
+                manifest_cloud = q_entry.get("cloud_fraction")
                 quality = SceneQuality(
-                    flag=str(q_entry.get("flag", "good")),
-                    cloud_fraction=float(q_entry.get("cloud_fraction", 0.0)),
+                    flag=str(q_entry.get("flag", "unknown")),
+                    cloud_fraction=(
+                        float(manifest_cloud) if manifest_cloud is not None else None
+                    ),
                     notes=str(q_entry.get("notes", "")),
                     missing_fields=list(q_entry.get("missing_fields", [])),
                 )
@@ -855,15 +864,67 @@ class GeoDataEngineAdapter(GeoDataProvider):
         return science_qa.valid_mask(qa_arr, config)
 
     def qa_summary(self, date: str, window: Optional[Window] = None) -> Dict[str, Any]:
+        if window is None:
+            with self._lock:
+                cached = self._qa_summary_cache.get(date)
+            if cached is not None:
+                return dict(cached)
+
         scene = self.get_scene(date)
         qa_meta = dict(scene.quality.qa or {})
         convention = str(qa_meta.get("convention", "none"))
         if convention == "none" or qa_meta.get("band") is None:
-            return {**qa_meta, "valid_fraction": None,
-                    "note": "no QA band or convention 'none' — all pixels treated as valid"}
-        config = self._qa_config(convention)
-        qa_arr = self.read_band(date, "qa", window=window)
-        return {**qa_meta, **science_qa.summarize_qa(qa_arr, config)}
+            result = {
+                **qa_meta,
+                "valid_fraction": None,
+                "cloud_fraction": None,
+                "cloud_fraction_source": None,
+                "temporal_validity": "unknown",
+                "reason": "QA band unavailable or convention is 'none'",
+            }
+        else:
+            config = self._qa_config(convention)
+            try:
+                qa_arr = self.read_band(date, "qa", window=window)
+                result = {**qa_meta, **science_qa.summarize_qa(qa_arr, config)}
+            except Exception as exc:  # unreadable QA is absence, never a clear scene
+                result = {
+                    **qa_meta,
+                    "valid_fraction": None,
+                    "cloud_fraction": None,
+                    "cloud_fraction_source": None,
+                    "temporal_validity": "unknown",
+                    "reason": f"QA band unreadable: {type(exc).__name__}: {exc}"[:400],
+                }
+            else:
+                valid_fraction = result.get("valid_fraction")
+                cloud_fraction = result.get("cloud_fraction")
+                if valid_fraction is None or cloud_fraction is None:
+                    result["temporal_validity"] = "unknown"
+                    result["reason"] = "QA summary lacks validity or cloud fraction"
+                elif float(valid_fraction) <= 0.0:
+                    result["temporal_validity"] = "flagged"
+                    result["reason"] = "QA marks every pixel invalid"
+                elif float(cloud_fraction) >= MAX_TEMPORAL_CLOUD_FRACTION:
+                    result["temporal_validity"] = "flagged"
+                    result["reason"] = (
+                        f"QA-derived cloud fraction {float(cloud_fraction):.3f} is at or above "
+                        f"the {MAX_TEMPORAL_CLOUD_FRACTION:.3f} temporal threshold"
+                    )
+                else:
+                    result["temporal_validity"] = "clear"
+                    result["reason"] = None
+
+        if window is None:
+            with self._lock:
+                self._qa_summary_cache[date] = dict(result)
+            # Scene quality shown by the API follows decoded QA rather than a
+            # manifest default. Preserve missing-field notes from the manifest.
+            scene.quality.cloud_fraction = result.get("cloud_fraction")
+            state = result.get("temporal_validity")
+            scene.quality.flag = str(state or "unknown")
+            scene.quality.qa = {**scene.quality.qa, **result}
+        return result
 
     def qa_water_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
         scene = self.get_scene(date)

@@ -105,8 +105,8 @@ class RasterMeta:
 
 @dataclass
 class SceneQuality:
-    flag: str = "good"             # good | partial_cloud | poor | missing
-    cloud_fraction: float = 0.0
+    flag: str = "unknown"          # clear | flagged | unknown (legacy flags may be read)
+    cloud_fraction: Optional[float] = None
     notes: str = ""
     missing_fields: List[str] = field(default_factory=list)
     # QA decoding metadata: resolved convention, mask configuration, source
@@ -116,7 +116,11 @@ class SceneQuality:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "flag": self.flag,
-            "cloud_fraction": round(float(self.cloud_fraction), 4),
+            "cloud_fraction": (
+                round(float(self.cloud_fraction), 4)
+                if self.cloud_fraction is not None
+                else None
+            ),
             "notes": self.notes,
             "missing_fields": list(self.missing_fields),
             "qa": dict(self.qa),

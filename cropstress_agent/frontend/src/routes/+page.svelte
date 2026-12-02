@@ -2,15 +2,15 @@
   import { onMount } from 'svelte';
   import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
   import { t, dynamicKey } from '$lib/i18n';
+  import { health, providerProvenance } from '$lib/provider';
 
   let overview: any = null;
-  let health: any = null;
   let error = '';
   let loading = true;
 
   onMount(async () => {
     try {
-      [overview, health] = await Promise.all([api.overview(), api.health()]);
+      overview = await api.overview();
     } catch (e: any) {
       error = e.message;
     } finally {
@@ -38,7 +38,15 @@
   <div class="flex items-end justify-between gap-4 flex-wrap">
     <div>
       <h1 class="text-xl font-semibold tracking-tight">{$t('overview.title')}</h1>
-      <p class="text-sm text-dim mt-1">{$t('overview.subtitle')}</p>
+      <p class="text-sm text-dim mt-1">
+        {#if $providerProvenance === 'synthetic'}
+          {$t('overview.subtitleSynthetic')}
+        {:else if $providerProvenance === 'real'}
+          {$t('overview.subtitleReal')}
+        {:else}
+          {$t('overview.subtitleUnknown')}
+        {/if}
+      </p>
     </div>
     {#if overview}
       <div class="text-xs font-mono text-dim">
@@ -81,9 +89,15 @@
       </div>
       <div class="panel p-4">
         <div class="text-[11px] uppercase tracking-wider text-dim">{$t('overview.provider')}</div>
-        <div class="text-2xl font-semibold mt-1 font-mono">{overview.provider?.name}</div>
+        <div class="text-2xl font-semibold mt-1 font-mono">{$health?.provider?.name ?? overview.provider?.name ?? '—'}</div>
         <div class="text-[11px] mt-1">
-          <span class="chip bg-warn/10 text-warn border border-warn/30">{$t('common.synthetic')}</span>
+          {#if $providerProvenance === 'synthetic'}
+            <span class="chip bg-warn/10 text-warn border border-warn/30">{$t('provenance.syntheticBadge')}</span>
+          {:else if $providerProvenance === 'real'}
+            <span class="chip bg-accent/10 text-accent border border-accent/30">{$t('provenance.realBadge')}</span>
+          {:else}
+            <span class="chip bg-panel2 text-dim border border-border">{$t('provenance.unknownBadge')}</span>
+          {/if}
         </div>
       </div>
     </div>
@@ -148,9 +162,9 @@
           {#each overview.quality_flags || [] as q}
             <div class="flex items-center justify-between bg-bg border border-border rounded px-3 py-2 text-xs">
               <span class="font-mono">{q.date}</span>
-              <span class="chip {q.flag === 'good' ? 'bg-accent/10 text-accent' : 'bg-warn/10 text-warn'} border border-current/30">{q.flag}</span>
+              <span class="chip {q.validity_state === 'clear' && !q.missing_fields?.length ? 'bg-accent/10 text-accent' : 'bg-warn/10 text-warn'} border border-current/30">{q.flag}</span>
               <span class="text-dim">
-                {#if q.cloud_fraction}{$t('overview.cloud', { value: (q.cloud_fraction * 100).toFixed(1) })}{/if}
+                {#if q.cloud_fraction !== null && q.cloud_fraction !== undefined}{$t('overview.cloud', { value: (q.cloud_fraction * 100).toFixed(1) })}{/if}
                 {#if q.missing_fields?.length} · {$t('overview.missing', { fields: q.missing_fields.join(', ') })}{/if}
               </span>
             </div>
@@ -160,7 +174,15 @@
       <div class="panel p-4">
         <h2 class="text-sm font-medium mb-3">{$t('overview.howToRead')}</h2>
         <ul class="text-xs text-dim space-y-2 leading-relaxed list-disc ps-4">
-          <li>{$t('overview.read1Prefix')} <span class="text-warn">{$t('overview.read1Provider')}</span> {$t('overview.read1Suffix')}</li>
+          <li>
+            {#if $providerProvenance === 'synthetic'}
+              {$t('overview.read1Synthetic')}
+            {:else if $providerProvenance === 'real'}
+              {$t('overview.read1Real')}
+            {:else}
+              {$t('overview.read1Unknown')}
+            {/if}
+          </li>
           <li>{$t('overview.read2')}</li>
           <li>
             {$t('overview.read3Prefix')} <span class="text-accent">{$t('overview.read3Workspace')}</span>

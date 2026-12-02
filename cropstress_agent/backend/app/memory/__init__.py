@@ -23,6 +23,7 @@ from shapely.geometry import box, shape
 from shapely import wkt as shapely_wkt
 
 from ..config import load_settings
+from ..detection.models import canonical_anomaly_type, deprecated_aliases_for
 from ..logging_conf import get_logger
 
 logger = get_logger("memory")
@@ -253,6 +254,8 @@ class GeoMemory:
         user_feedback: Optional[str] = None,
     ) -> int:
         bbox = _bbox_of(geometry_json)
+        if anomaly_type:
+            anomaly_type = canonical_anomaly_type(anomaly_type)
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO memory_records (investigation_id, field_id, geometry_json, bbox, "
@@ -282,8 +285,11 @@ class GeoMemory:
             conds.append("observation_date <= ?")
             vals.append(q.date_to)
         if q.anomaly_type:
-            conds.append("anomaly_type = ?")
-            vals.append(q.anomaly_type)
+            canonical_type = canonical_anomaly_type(q.anomaly_type)
+            accepted_types = [canonical_type, *deprecated_aliases_for(canonical_type)]
+            placeholders = ",".join("?" for _ in accepted_types)
+            conds.append(f"anomaly_type IN ({placeholders})")
+            vals.extend(accepted_types)
         if q.investigation_id:
             conds.append("investigation_id = ?")
             vals.append(q.investigation_id)
@@ -307,6 +313,11 @@ class GeoMemory:
             rows = filtered
         for r in rows:
             r["source_refs"] = json.loads(r.pop("source_refs_json") or "[]")
+            if r.get("anomaly_type"):
+                r["anomaly_type"] = canonical_anomaly_type(r["anomaly_type"])
+                r["deprecated_anomaly_type_aliases"] = deprecated_aliases_for(
+                    r["anomaly_type"]
+                )
         return rows
 
     @staticmethod
@@ -345,7 +356,12 @@ class GeoMemory:
         ]
         types = [r.get("anomaly_type") for r in history if r.get("anomaly_type")]
         scores = [r.get("score") for r in history if r.get("score") is not None]
-        recurring = current.get("anomaly_type") in types if current.get("anomaly_type") else False
+        current_type = (
+            canonical_anomaly_type(current["anomaly_type"])
+            if current.get("anomaly_type")
+            else None
+        )
+        recurring = current_type in types if current_type else False
         dates = sorted({r.get("observation_date") for r in history if r.get("observation_date")})
         return {
             "field_id": field_id,
@@ -353,7 +369,7 @@ class GeoMemory:
             "historical_dates": dates,
             "historical_types": sorted(set(types)),
             "mean_historical_score": round(sum(scores) / len(scores), 4) if scores else None,
-            "current_type": current.get("anomaly_type"),
+            "current_type": current_type,
             "current_score": current.get("score"),
             "recurring_type": recurring,
             "interpretation": (

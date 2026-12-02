@@ -10,6 +10,7 @@ from app.science.indices import (
     MissingBandError,
     available_indices,
     compute_index,
+    compute_index_unclipped,
     index_definitions,
     indices_computable,
     required_bands,
@@ -82,7 +83,9 @@ def test_zero_denominator_yields_nan_not_zero():
 
 
 def test_extreme_values_clipped_to_valid_range_only():
-    out = compute_index("ndvi", _bands(nir=10.0, red=-5.0))
+    bands = _bands(nir=10.0, red=-5.0)
+    assert compute_index_unclipped("ndvi", bands)[0] == 3.0
+    out = compute_index("ndvi", bands)
     assert out[0] == 1.0  # mathematical bound, NaN would survive clipping
     out_nan = compute_index("ndvi", _bands(nir=np.nan, red=-5.0))
     assert np.isnan(out_nan[0])

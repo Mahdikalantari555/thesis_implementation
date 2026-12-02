@@ -39,6 +39,11 @@ def test_memory_records_and_queries(memory):
     # by field
     rows = memory.query_memory(MemoryQuery(field_id="R12-06"))
     assert len(rows) == 1 and rows[0]["source_refs"] == [{"tool": "t"}]
+    assert rows[0]["anomaly_type"] == "ndvi_trend_deviation"
+    assert rows[0]["deprecated_anomaly_type_aliases"] == ["temporal_growth_anomaly"]
+    # New writes are canonical, while the deprecated filter alias remains readable.
+    rows = memory.query_memory(MemoryQuery(anomaly_type="temporal_growth_anomaly"))
+    assert len(rows) == 1 and rows[0]["anomaly_type"] == "ndvi_trend_deviation"
     # by type
     rows = memory.query_memory(MemoryQuery(anomaly_type="persistent_anomaly"))
     assert rows == []

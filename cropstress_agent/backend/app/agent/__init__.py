@@ -5,7 +5,7 @@ Components (explicit, no heavy framework):
 - Tool selector      — 13 typed tools (app.agent.tools)
 - Execution controller — sequential execution with limits (AgentRunner)
 - Observation collector— trace entries with reasoning summaries
-- Evidence evaluator — coverage/corroboration verdict (EvidenceEvaluator)
+- Evidence evaluator — trace completeness + independent-source verdict (EvidenceEvaluator)
 - Memory interface   — GeoMemory (app.memory)
 - Report generator   — structured JSON + Markdown (ReportGenerator)
 """

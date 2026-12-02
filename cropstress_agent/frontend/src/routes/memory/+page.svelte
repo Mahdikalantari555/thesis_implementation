@@ -12,7 +12,7 @@
   let feedbackId = 0;
   let feedbackText = '';
 
-  const TYPES = ['spectral_anomaly', 'temporal_growth_anomaly', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
+  const TYPES = ['spectral_anomaly', 'ndvi_trend_deviation', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
 
   onMount(load);
   async function load() {
