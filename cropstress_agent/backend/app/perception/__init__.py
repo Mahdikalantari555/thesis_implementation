@@ -383,8 +383,12 @@ class EvidenceRenderer:
             "date": date,
             "compare_date": compare_date,
             "field_id": field_id,
-            "synthetic": synthetic,
-            "disclaimer": "Synthetic demonstration imagery — not real satellite observations.",
+            "synthetic": bool(synthetic),
+            "disclaimer": (
+                "Synthetic demonstration imagery — not real satellite observations."
+                if synthetic
+                else "Real satellite imagery — anomaly overlays are statistical deviations, not diagnosed causes."
+            ),
             "region_ids": [r.id for r in (regions or [])],
             "panels": panels,
             "created_at": __import__("datetime").datetime.utcnow().isoformat() + "Z",

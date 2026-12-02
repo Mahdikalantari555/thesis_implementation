@@ -31,7 +31,11 @@ def create_provider(settings: Settings) -> GeoDataProvider:
                 "DATA_PROVIDER=geodataengine requires GEO_DATA_ENGINE_ROOT. "
                 "See docs/GEODATA_ENGINE_INTEGRATION.md."
             )
-        provider = GeoDataEngineAdapter(root=root)
+        provider = GeoDataEngineAdapter(
+            root=root,
+            qa_convention=(settings.qa_convention or None),
+            product=(settings.data_product or None),
+        )
         log.info("Data provider: GeoDataEngineAdapter @ %s", root)
         return provider
 

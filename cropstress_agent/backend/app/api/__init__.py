@@ -22,8 +22,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
+import numpy as np
+
 from ..config import ConfigError, Settings, load_settings
 from ..logging_conf import get_logger, setup_logging
+from ..science.spatial import pixel_center_xy, pixel_centers_xy, xy_to_lonlat
 from pyproj import Transformer
 
 logger = get_logger("api")
@@ -50,6 +53,50 @@ class InvestigateRequest(BaseModel):
 class FeedbackRequest(BaseModel):
     record_id: int
     feedback: str = Field(..., min_length=1, max_length=500)
+
+
+class AnnotationCreate(BaseModel):
+    """Expert annotation payload (observational interpretation)."""
+
+    entity_type: str = Field(..., pattern="^(pixel|field)$")
+    label: str = Field(..., min_length=1, max_length=100)
+    annotator: str = Field(..., min_length=1, max_length=200)
+    field_id: Optional[str] = None
+    pixel_row: Optional[int] = None
+    pixel_col: Optional[int] = None
+    lon: Optional[float] = None
+    lat: Optional[float] = None
+    date_start: Optional[str] = None
+    date_end: Optional[str] = None
+    cause: Optional[str] = None          # optional, never mandatory
+    confidence: Optional[float] = None
+    notes: Optional[str] = None
+    evidence_refs: Optional[List[Any]] = None
+    status: str = "submitted"
+    dataset_version: Optional[str] = None
+    feature_version: Optional[str] = None
+
+
+class AnnotationRevise(BaseModel):
+    editor: str = Field(..., min_length=1, max_length=200)
+    comment: Optional[str] = None
+    label: Optional[str] = None
+    cause: Optional[str] = None
+    confidence: Optional[float] = None
+    notes: Optional[str] = None
+    evidence_refs: Optional[List[Any]] = None
+    status: Optional[str] = None
+    reviewer: Optional[str] = None
+    review_comment: Optional[str] = None
+    date_start: Optional[str] = None
+    date_end: Optional[str] = None
+
+
+class AnnotationReview(BaseModel):
+    editor: str = Field(..., min_length=1, max_length=200)
+    status: str = Field(..., pattern="^(draft|submitted|reviewed|revoked)$")
+    reviewer: Optional[str] = None
+    comment: Optional[str] = None
 
 
 class SettingsUpdate(BaseModel):
@@ -90,14 +137,17 @@ def _clip(v: float, lo: float, hi: float) -> float:
 # --------------------------------------------------------------------- #
 
 
-def create_app(settings: Optional[Settings] = None) -> FastAPI:
+def create_app(settings: Optional[Settings] = None, weather_provider=None) -> FastAPI:
     settings = settings or load_settings()
     setup_logging(settings.log_level)
 
     app = FastAPI(
         title="CropStress Agent",
-        version="1.0.0",
-        description="Lightweight agentic GeoAI platform for unsupervised crop anomaly discovery.",
+        version="1.1.0",
+        description=(
+            "Lightweight agentic GeoAI platform for unsupervised crop anomaly "
+            "discovery with expert-in-the-loop inspection and annotation."
+        ),
     )
     app.add_middleware(
         CORSMiddleware,
@@ -122,6 +172,56 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def _is_synth() -> bool:
         # Honest provenance: report the provider's real flag, never hardcode True.
         return bool(provider().provider_info().synthetic)
+
+    # ---- annotation store (independent from detection outputs) ---- #
+    _annotation_store = None
+    _annotation_lock = threading.Lock()
+
+    def annotations():
+        nonlocal _annotation_store
+        with _annotation_lock:
+            if _annotation_store is None:
+                from ..annotations.store import AnnotationStore
+
+                def _csv(value: str):
+                    items = [v.strip() for v in (value or "").split(",") if v.strip()]
+                    return tuple(items) or None
+
+                _annotation_store = AnnotationStore(
+                    settings.db_path,
+                    labels=_csv(settings.annotation_labels),
+                    causes=_csv(settings.annotation_causes),
+                )
+        return _annotation_store
+
+    # ---- weather provider (Open-Meteo; injectable for tests) ---- #
+    _weather_provider = weather_provider
+    _weather_tried = weather_provider is not None
+    _weather_lock = threading.Lock()
+
+    def weather():
+        nonlocal _weather_provider, _weather_tried
+        with _weather_lock:
+            if not _weather_tried:
+                _weather_tried = True
+                from ..weather.factory import create_weather_provider
+
+                try:
+                    _weather_provider = create_weather_provider(settings)
+                except Exception as exc:  # noqa: BLE001 — weather must never block the app
+                    logger.warning("weather provider init failed: %s", exc)
+                    _weather_provider = None
+        return _weather_provider
+
+    def _dataset_version() -> str:
+        info = provider().provider_info()
+        ds_id = getattr(provider(), "dataset_id", None) or Path(info.root).name
+        return f"{info.name}:{ds_id}"
+
+    def _feature_version() -> str:
+        from ..science.indices import REGISTRY_VERSION
+
+        return f"indices-{REGISTRY_VERSION}"
 
     # ------------------------------------------------------------ #
     # Base
@@ -273,6 +373,43 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     # Inspection & anomalies
     # ------------------------------------------------------------ #
 
+    def _qa_at_pixel(prov, date: str, row: int, col: int, window) -> Dict[str, Any]:
+        """QA decode at a single pixel (convention-aware; never bit-guessed)."""
+        from ..science import qa as science_qa
+
+        qa_meta = prov.qa_metadata(date)
+        convention = str(qa_meta.get("convention", "none"))
+        out: Dict[str, Any] = {"convention": convention, "valid": None, "raw": None, "flags": None}
+        try:
+            out["valid"] = bool(prov.qa_valid_mask(date, window=window)[0, 0])
+        except Exception:  # noqa: BLE001
+            out["valid"] = None
+        if not prov.has_band(date, "qa"):
+            return out
+        try:
+            qa_val = float(prov.read_band(date, "qa", window=window)[0, 0])
+        except Exception:  # noqa: BLE001
+            return out
+        if not math.isfinite(qa_val):
+            out["raw"] = None
+            return out
+        qa_int = int(qa_val)
+        out["raw"] = qa_int
+        if convention == "landsat_c2_qa_pixel":
+            decoded = science_qa.decode_qa_pixel(np.array([qa_int], dtype=np.uint16))
+            out["flags"] = {
+                name: bool(decoded[name][0])
+                for name in ("fill", "dilated_cloud", "cirrus", "cloud",
+                             "cloud_shadow", "snow", "clear", "water")
+            }
+            out["confidence"] = {
+                f"{name}_confidence": science_qa.CONFIDENCE_LEVELS[int(decoded[f"{name}_confidence"][0])]
+                for name in ("cloud", "cloud_shadow", "snow", "cirrus")
+            }
+        elif convention in ("demo_categorical", "sentinel2_scl"):
+            out["class"] = qa_int
+        return out
+
     @app.get("/api/inspect")
     def inspect(date: str, lon: float, lat: float) -> Dict[str, Any]:
         prov = provider()
@@ -280,22 +417,26 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             scene = prov.get_scene(date)
         except (KeyError, _ProviderError) as exc:
             raise HTTPException(404, f"no scene {date}") from exc
-        west, south, east, north = scene.raster.bounds
-        if not (west <= lon <= east and south <= lat <= north):
+
+        # Exact pixel via inverse affine transform (with CRS reprojection when
+        # the scene grid is projected) — never bounds interpolation.
+        rc = prov.pixel_from_lonlat(date, lon, lat)
+        if rc is None:
             raise HTTPException(400, "point outside scene bounds")
-        W, H = scene.raster.width, scene.raster.height
-        col = int((lon - west) / (east - west) * W)
-        row = int((north - lat) / (north - south) * H)
-        col, row = _clip(col, 0, W - 1), _clip(row, 0, H - 1)
+        row, col = rc
+        window = (row, col, 1, 1)
 
         # windowed read 1x1 via provider read (rasterio window) — cheap
         values: Dict[str, Any] = {}
-        for band in ("blue", "green", "red", "nir", "swir1", "swir2", "ndvi", "ndmi", "lst", "qa"):
+        for band in ("blue", "green", "red", "nir", "swir1", "swir2",
+                     "ndvi", "savi", "ndmi", "ndwi", "evi", "msi", "lst"):
             if not prov.has_band(date, band):
                 continue
-            arr = prov.read_band(date, band)
-            v = arr[row, col]
-            values[band] = None if not math.isfinite(float(v)) else round(float(v), 4)
+            try:
+                v = float(prov.read_band(date, band, window=window)[0, 0])
+            except _ProviderError:
+                continue
+            values[band] = None if not math.isfinite(v) else round(v, 6)
 
         fm = prov.field_mask(date)
         fnum = int(fm[row, col])
@@ -305,15 +446,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             if 1 <= fnum <= len(fl):
                 field_id = fl[fnum - 1].id
 
+        x, y = pixel_center_xy(scene.raster.transform, row, col)
+
         # nearby anomalies
         near = []
         try:
+            west, south, east, north = scene.raster.bounds
+            from shapely.geometry import shape, Point
+
             for reg in engine().regions_for_date(date):
                 g = reg.geometry
                 if not g:
                     continue
-                from shapely.geometry import shape, Point
-
                 if shape(g).distance(Point(lon, lat)) < (east - west) * 0.02:
                     near.append({"id": reg.id, "type": reg.anomaly_type,
                                  "score": reg.score, "confidence": reg.confidence,
@@ -323,7 +467,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         return {
             "date": date, "lon": lon, "lat": lat, "row": row, "col": col,
-            "field_id": field_id, "values": values, "nearby_anomalies": near,
+            "x": round(float(x), 3), "y": round(float(y), 3),
+            "crs": scene.raster.crs,
+            "field_id": field_id, "values": values,
+            "qa": _qa_at_pixel(prov, date, row, col, window),
+            "nearby_anomalies": near,
             "synthetic": _is_synth(),
         }
 
@@ -487,8 +635,63 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return {"deleted": inv_id}
 
     # ------------------------------------------------------------ #
-    # Pixel export for training data
+    # Pixel export (research data — never manufactures labels)
     # ------------------------------------------------------------ #
+    #
+    # Design rules (source-request §9):
+    #   * the `label` column is NULL unless an expert annotation exists for
+    #     that pixel/field and date scope — the old percentile-derived
+    #     stress-class labeling is gone for good;
+    #   * pixel coordinates come from the true affine transform;
+    #   * QA is decoded with the scene's convention and exported as flags;
+    #   * anomaly evidence comes only from the detection engine (patch
+    #     granularity, declared) — null when detection did not run;
+    #   * windowed/chunked processing; truncation and exact exported extent
+    #     are reported, never silent;
+    #   * a provenance sidecar JSON accompanies every export.
+
+    EXPORT_SPECTRAL_BANDS = ("blue", "green", "red", "nir", "swir1", "swir2", "lst")
+    EXPORT_INDEX_ORDER = ("ndvi", "savi", "ndmi", "ndwi", "evi", "msi")
+    _STATUS_RANK = {"reviewed": 3, "submitted": 2, "draft": 1}
+
+    def _annotation_lookup(date: str):
+        """Best-matching expert annotations for one date, keyed for O(1) joins.
+
+        Returns (pixel_map, field_map): pixel annotations win over field
+        annotations; within a scope, reviewed > submitted > draft, then most
+        recently updated. Nothing is propagated between scopes — the join
+        records where each label came from.
+        """
+        store = annotations()
+        pixel_map: Dict[Any, Dict[str, Any]] = {}
+        field_map: Dict[str, Dict[str, Any]] = {}
+
+        def _better(new: Dict[str, Any], old: Optional[Dict[str, Any]]) -> bool:
+            if old is None:
+                return True
+            nr = _STATUS_RANK.get(new["status"], 0)
+            orr = _STATUS_RANK.get(old["status"], 0)
+            if nr != orr:
+                return nr > orr
+            return str(new["updated_at"]) >= str(old["updated_at"])
+
+        try:
+            candidates = store.query(date=date, limit=10000)
+        except Exception as exc:  # noqa: BLE001 — annotation store must not break export
+            logger.warning("annotation lookup failed: %s", exc)
+            return pixel_map, field_map
+        for ann in candidates:
+            if ann.get("status") == "revoked":
+                continue
+            if ann["entity_type"] == "pixel" and ann["pixel_row"] is not None:
+                key = (ann.get("field_id"), int(ann["pixel_row"]), int(ann["pixel_col"]))
+                if _better(ann, pixel_map.get(key)):
+                    pixel_map[key] = ann
+            elif ann["entity_type"] == "field" and ann.get("field_id"):
+                fid = ann["field_id"]
+                if _better(ann, field_map.get(fid)):
+                    field_map[fid] = ann
+        return pixel_map, field_map
 
     @app.get("/api/export/pixels")
     def export_pixels(
@@ -496,142 +699,408 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         field_id: Optional[str] = None,
         max_pixels: int = Query(200000, le=2000000),
         fmt: str = Query("csv", pattern="^(csv)$"),
+        include_unannotated: bool = Query(
+            True, description="false = export only pixels with an expert annotation"
+        ),
+        valid_only: bool = Query(
+            True, description="exclude QA-invalid observations (default); false keeps them flagged"
+        ),
+        scope: str = Query("fields", pattern="^(fields|scene)$",
+                           description="fields = field pixels only; scene = every pixel"),
+        include_detection: bool = Query(True),
     ) -> Dict[str, Any]:
-        import csv, time as _t
-        import numpy as np
+        import csv
+        import time as _t
+
+        from ..science import qa as science_qa
+        from ..science.indices import REGISTRY, compute_index
+
         prov = provider()
         try:
             scene = prov.get_scene(date)
         except (KeyError, _ProviderError) as exc:
             raise HTTPException(404, str(exc)) from exc
-        west, south, east, north = scene.raster.bounds
         H, W = scene.raster.height, scene.raster.width
+        transform, crs = scene.raster.transform, scene.raster.crs
 
-        # read raw bands (windowed full scene)
-        def _read(band):
-            if not prov.has_band(date, band):
-                return None
-            return prov.read_band(date, band)
-
-        blue = _read("blue"); green = _read("green"); red = _read("red")
-        nir = _read("nir"); swir1 = _read("swir1"); swir2 = _read("swir2")
-        thermal = _read("thermal"); qa = _read("qa")
-
-        if red is None or nir is None:
-            raise HTTPException(400, "red and nir bands required")
-
-        # field mask
-        fm = None
-        try:
-            fm = prov.field_mask(date)
-        except Exception:  # noqa: BLE001
-            fm = None
-
-        # build field id lookup
+        # ---- fields -------------------------------------------------- #
         field_list = prov.list_fields()
-        def _field_id(num):
-            if not num or num < 1 or num > len(field_list):
-                return ""
-            return str(field_list[num - 1].id)
+        id_by_num = {i + 1: f.id for i, f in enumerate(field_list)}
+        fm = prov.field_mask(date)
+        target_num: Optional[int] = None
+        if field_id:
+            target_num = next((n for n, fid in id_by_num.items() if fid == str(field_id)), None)
+            if target_num is None:
+                raise HTTPException(404, f"unknown field_id '{field_id}'")
 
-        # compute indices
-        from ..detection.indices import compute_index
-        bands = {"blue": blue, "green": green, "red": red, "nir": nir,
-                 "swir1": swir1 if swir1 is not None else np.zeros_like(red),
-                 "swir2": swir2 if swir2 is not None else np.zeros_like(red)}
-        idx_ndvi = compute_index("ndvi", bands)
-        idx_savi = compute_index("savi", bands)
-        idx_ndmi = compute_index("ndmi", bands)
-        idx_ndwi = compute_index("ndwi", bands)
+        # ---- QA ------------------------------------------------------- #
+        qa_meta = prov.qa_metadata(date)
+        convention = str(qa_meta.get("convention", "none"))
+        valid_full = prov.qa_valid_mask(date)
 
-        # per-pixel anomaly score: abs NDVI deviation from scene median
-        finite_ndvi = idx_ndvi[np.isfinite(idx_ndvi)]
-        med = float(np.median(finite_ndvi)) if finite_ndvi.size else 0.0
-        sd = float(np.std(finite_ndvi)) if finite_ndvi.size else 1.0
-        if sd < 1e-8:
-            sd = 1.0
-        score = np.abs((idx_ndvi - med) / sd)
-        score = np.where(np.isfinite(score), score, 0.0)
+        # ---- pixel selection (vectorized, row-major) ------------------- #
+        if target_num is not None:
+            sel = fm == target_num
+        elif scope == "fields":
+            sel = fm > 0
+        else:
+            sel = np.ones((H, W), dtype=bool)
+        if valid_only:
+            sel &= valid_full
 
-        # percentiles over finite
-        finite_scores = score[np.isfinite(score)]
-        p50 = float(np.percentile(finite_scores, 50)) if finite_scores.size else 0.0
-        p90 = float(np.percentile(finite_scores, 90)) if finite_scores.size else 0.0
+        pixel_annots, field_annots = _annotation_lookup(date)
 
-        # confidence: finite NDVI only; raw QA bitmask is exported but not used
-        # for labeling (Landsat QA_PIXEL is a bitmask, not the 0/1/2/3 demo convention).
-        def _conf(qv, ndv):
-            if not math.isfinite(float(ndv)):
-                return 0.0
-            return 1.0
+        # Annotation-aware selection: expert labels must survive truncation.
+        # Build the mask exactly the way the join below resolves labels
+        # (pixel key must agree with the mask-resolved field id; field
+        # annotations cover their field's pixels; no cross-propagation).
+        num_by_id = {fid: n for n, fid in id_by_num.items()}
+        annotated_mask = np.zeros((H, W), dtype=bool)
+        for (key_fid, a_r, a_c) in pixel_annots:
+            if not (0 <= a_r < H and 0 <= a_c < W):
+                continue
+            if key_fid is None:
+                if int(fm[a_r, a_c]) == 0:
+                    annotated_mask[a_r, a_c] = True
+            else:
+                key_num = num_by_id.get(key_fid)
+                if key_num is not None and int(fm[a_r, a_c]) == key_num:
+                    annotated_mask[a_r, a_c] = True
+        for fid in field_annots:
+            fid_num = num_by_id.get(fid)
+            if fid_num is not None:
+                annotated_mask |= fm == fid_num
+
+        if not include_unannotated:
+            sel &= annotated_mask
+
+        rows, cols = np.nonzero(sel)
+        n_candidates = int(rows.size)
+        if n_candidates == 0:
+            raise HTTPException(
+                404,
+                f"no pixels match the request for {date} "
+                f"(field_id={field_id}, scope={scope}, valid_only={valid_only}"
+                + (", include_unannotated=false: no expert annotation matches"
+                   if not include_unannotated else "")
+                + ")",
+            )
+        truncated = n_candidates > max_pixels
+        if truncated:
+            if include_unannotated and annotated_mask.any():
+                # annotated candidates first (each subset stays row-major;
+                # the chunk loop re-sorts for windowed reads anyway)
+                ann_sel = annotated_mask[rows, cols]
+                priority = np.concatenate([np.nonzero(ann_sel)[0], np.nonzero(~ann_sel)[0]])
+                rows, cols = rows[priority][:max_pixels], cols[priority][:max_pixels]
+            else:
+                rows, cols = rows[:max_pixels], cols[:max_pixels]
+
+        # annotation join (exact scope, no propagation between scopes)
+        fids = np.array([id_by_num.get(int(fm[r, c]), "") for r, c in zip(rows, cols)])
+        labels = np.full(rows.shape, "", dtype=object)
+        label_sources = np.full(rows.shape, "", dtype=object)
+        label_confs = np.full(rows.shape, "", dtype=object)
+        annotation_ids = np.full(rows.shape, "", dtype=object)
+        for i in range(rows.size):
+            fid = fids[i] or None
+            ann = pixel_annots.get((fid, int(rows[i]), int(cols[i])))
+            src = "expert_pixel"
+            if ann is None and fid is not None:
+                ann = field_annots.get(fid)
+                src = "expert_field"
+            if ann is None and fid is None:
+                ann = pixel_annots.get((None, int(rows[i]), int(cols[i])))
+                src = "expert_pixel"
+            if ann is not None:
+                labels[i] = ann["label"]
+                label_sources[i] = src
+                label_confs[i] = "" if ann.get("confidence") is None else f"{ann['confidence']:.3f}"
+                annotation_ids[i] = ann["id"]
+        if not include_unannotated:
+            keep = labels != ""
+            rows, cols, fids = rows[keep], cols[keep], fids[keep]
+            labels, label_sources = labels[keep], label_sources[keep]
+            label_confs, annotation_ids = label_confs[keep], annotation_ids[keep]
+
+        # ---- detection evidence (patch granularity; null when absent) --- #
+        det = None
+        if include_detection:
+            try:
+                det = engine().detect(date)
+            except Exception as exc:  # noqa: BLE001 — evidence must not break the export
+                logger.warning("detection evidence unavailable for %s: %s", date, exc)
+                det = None
+        det_cols: List[str] = []
+        det_by_pixel: Dict[str, np.ndarray] = {}
+        if det is not None:
+            ps = int(det.patch_size)
+            gh, gw = det.grid_shape
+            prow, pcol = rows // ps, cols // ps
+            in_grid = (prow < gh) & (pcol < gw) & det.valid[
+                np.clip(prow, 0, gh - 1) * gw + np.clip(pcol, 0, gw - 1)
+            ]
+            pidx = np.where(in_grid, prow * gw + pcol, 0)
+
+            def _pick(values: np.ndarray) -> np.ndarray:
+                out = values[pidx].astype(np.float64)
+                out[~in_grid] = np.nan
+                return out
+
+            det_by_pixel["anomaly_score"] = _pick(det.ensemble)
+            det_by_pixel["anomaly_support"] = _pick(det.support)
+            det_by_pixel["anomaly_flag"] = det.flag[pidx].astype(np.float64)
+            det_by_pixel["anomaly_flag"][~in_grid] = np.nan
+            for m_name, m_ranks in det.method_ranks.items():
+                det_by_pixel[f"rank_{m_name}"] = _pick(m_ranks)
+            det_cols = list(det_by_pixel.keys())
+
+        # ---- coordinates (true affine transform) ------------------------ #
+        xs, ys = pixel_centers_xy(transform, rows, cols)
+        lons, lats = xy_to_lonlat(crs, xs, ys)
+
+        # ---- CSV schema -------------------------------------------------- #
+        qa_flag_cols: List[str] = []
+        qa_conf_cols: List[str] = []
+        if convention == "landsat_c2_qa_pixel":
+            qa_flag_cols = [
+                f"qa_{name}" for name in
+                ("fill", "dilated_cloud", "cirrus", "cloud", "cloud_shadow", "snow", "clear", "water")
+            ]
+            qa_conf_cols = [
+                f"qa_{name}_confidence" for name in ("cloud", "cloud_shadow", "snow", "cirrus")
+            ]
+        qa_class_col = ["qa_class"] if convention in ("demo_categorical", "sentinel2_scl") else []
+
+        header = (
+            ["field_id", "date", "row", "col", "x", "y", "lon", "lat", "crs"]
+            + list(EXPORT_SPECTRAL_BANDS)
+            + list(EXPORT_INDEX_ORDER)
+            + ["qa_raw", "observation_valid"] + qa_flag_cols + qa_conf_cols + qa_class_col
+            + det_cols
+            + ["label", "label_source", "label_confidence", "annotation_id"]
+        )
 
         out_dir = Path(__file__).resolve().parents[3] / "var" / "exports"
         out_dir.mkdir(parents=True, exist_ok=True)
         fname = f"pixels_{date.replace('-', '')}_{int(_t.time())}.csv"
         fpath = out_dir / fname
 
-        n = 0
-        counts = {"healthy": 0, "low_stress": 0, "high_stress": 0, "uncertain": 0}
+        # ---- chunked band/index/QA reads (bounded memory) ---------------- #
+        calib_records: Dict[str, Dict[str, Any]] = {}
+        index_sources: Dict[str, str] = {name: "absent" for name in EXPORT_INDEX_ORDER}
+        band_arrays: Dict[str, np.ndarray] = {}
+        qa_raw_all = np.full(rows.shape, np.nan)
+        valid_sel = valid_full[rows, cols]
+        CHUNK = 65536
+        band_vals: Dict[str, np.ndarray] = {
+            name: np.full(rows.shape, np.nan) for name in EXPORT_SPECTRAL_BANDS
+        }
+        idx_vals: Dict[str, np.ndarray] = {
+            name: np.full(rows.shape, np.nan) for name in EXPORT_INDEX_ORDER
+        }
+        qa_decoded: Dict[str, np.ndarray] = {}
+
+        order = np.lexsort((cols, rows))  # group by row blocks for windowed reads
+        for start in range(0, rows.size, CHUNK):
+            idx = order[start:start + CHUNK]
+            br, bc = rows[idx], cols[idx]
+            r0, r1 = int(br.min()), int(br.max()) + 1
+            window = (r0, 0, r1 - r0, W)
+            block_bands: Dict[str, np.ndarray] = {}
+            for name in EXPORT_SPECTRAL_BANDS:
+                if not prov.has_band(date, name):
+                    continue
+                rec: Dict[str, Any] = {}
+                arr = prov.read_band(date, name, window=window, record=rec)
+                if name not in calib_records:
+                    calib_records[name] = rec
+                block_bands[name] = arr
+                band_vals[name][idx] = arr[br - r0, bc]
+            for name in EXPORT_INDEX_ORDER:
+                definition = REGISTRY[name]
+                have_src = all(b in block_bands for b in definition.required_bands)
+                if have_src:
+                    try:
+                        sub = compute_index(
+                            name, {b: block_bands[b] for b in definition.required_bands}
+                        )
+                        idx_vals[name][idx] = sub[br - r0, bc]
+                        index_sources[name] = "computed"
+                        continue
+                    except Exception:  # noqa: BLE001
+                        pass
+                if prov.has_band(date, name):
+                    arr = prov.read_band(date, name, window=window)
+                    idx_vals[name][idx] = arr[br - r0, bc]
+                    index_sources[name] = "file"
+            if prov.has_band(date, "qa"):
+                qa_block = prov.read_band(date, "qa", window=window)
+                qa_sel = qa_block[br - r0, bc]
+                qa_raw_all[idx] = qa_sel
+                if convention == "landsat_c2_qa_pixel":
+                    decoded = science_qa.decode_qa_pixel(qa_sel.astype(np.float64))
+                    for col_name in qa_flag_cols + qa_conf_cols:
+                        qa_decoded.setdefault(col_name, np.full(rows.shape, np.nan))
+                    for name in ("fill", "dilated_cloud", "cirrus", "cloud",
+                                 "cloud_shadow", "snow", "clear", "water"):
+                        qa_decoded[f"qa_{name}"][idx] = decoded[name].astype(np.float64)
+                    for name in ("cloud", "cloud_shadow", "snow", "cirrus"):
+                        qa_decoded[f"qa_{name}_confidence"][idx] = decoded[
+                            f"{name}_confidence"
+                        ].astype(np.float64)
+
+        def _fmt(value, nd=6):
+            if value is None:
+                return ""
+            v = float(value)
+            return "" if not math.isfinite(v) else round(v, nd)
+
+        def _qa_flag(col_name, i):
+            arr = qa_decoded.get(col_name)
+            if arr is None:
+                return ""
+            v = arr[i]
+            if not math.isfinite(float(v)):
+                return ""
+            if col_name.endswith("_confidence"):
+                return science_qa.CONFIDENCE_LEVELS[int(v)]
+            return int(v)
+
+        def _qa_int(v):
+            v = float(v)
+            return "" if not math.isfinite(v) else int(v)
+
+        n_written = 0
         with open(fpath, "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["field_id", "date", "row", "col", "easting", "northing", "crs",
-                        "blue", "green", "red", "nir", "swir1", "swir2", "thermal", "qa",
-                        "ndvi", "savi", "ndmi", "ndwi", "anomaly_score", "confidence", "label"])
-            for r in range(H):
-                for c in range(W):
-                    if n >= max_pixels:
-                        break
-                    if field_id and fm is not None:
-                        num = int(fm[r, c]) if math.isfinite(float(fm[r, c])) else 0
-                        fid = _field_id(num)
-                        if fid != str(field_id):
-                            continue
-                    ndv = float(idx_ndvi[r, c])
-                    if not math.isfinite(ndv):
-                        continue
-                    qv = None
-                    if qa is not None:
-                        qv = qa[r, c]
-                    fid_val = ""
-                    if fm is not None:
-                        num = int(fm[r, c]) if math.isfinite(float(fm[r, c])) else 0
-                        fid_val = _field_id(num)
-                    if field_id and fid_val != str(field_id):
-                        continue
-                    conf = _conf(qv, ndv)
-                    sc = float(score[r, c])
-                    if conf < 0.5:
-                        label = "uncertain"
-                    elif sc < p50:
-                        label = "healthy"
-                    elif sc < p90:
-                        label = "low_stress"
-                    else:
-                        label = "high_stress"
-                    counts[label] += 1
-                    lon = west + (c + 0.5) / W * (east - west)
-                    lat = north - (r + 0.5) / H * (north - south)
-                    crs = str(scene.raster.crs)
-                    w.writerow([
-                        fid_val, date, r, c, round(lon, 6), round(lat, 6), crs,
-                        _v(blue, r, c), _v(green, r, c), _v(red, r, c), _v(nir, r, c),
-                        _v(swir1, r, c), _v(swir2, r, c), _v(thermal, r, c), _v(qa, r, c),
-                        round(ndv, 6), round(float(idx_savi[r, c]), 6), round(float(idx_ndmi[r, c]), 6),
-                        round(float(idx_ndwi[r, c]), 6), round(sc, 6), round(conf, 3), label,
-                    ])
-                    n += 1
-                if n >= max_pixels:
-                    break
+            w.writerow(header)
+            for i in range(rows.size):
+                row_out = [
+                    fids[i], date, int(rows[i]), int(cols[i]),
+                    _fmt(xs[i], 3), _fmt(ys[i], 3),
+                    _fmt(lons[i], 6), _fmt(lats[i], 6), str(crs),
+                ]
+                row_out += [_fmt(band_vals[b][i]) for b in EXPORT_SPECTRAL_BANDS]
+                row_out += [_fmt(idx_vals[nm][i]) for nm in EXPORT_INDEX_ORDER]
+                row_out += [_qa_int(qa_raw_all[i]), int(bool(valid_sel[i]))]
+                row_out += [_qa_flag(c, i) for c in qa_flag_cols + qa_conf_cols]
+                if qa_class_col:
+                    row_out.append(_qa_int(qa_raw_all[i]))
+                row_out += [_fmt(det_by_pixel[c][i]) for c in det_cols]
+                row_out += [labels[i], label_sources[i], label_confs[i], annotation_ids[i]]
+                w.writerow(row_out)
+                n_written += 1
+
+        n_annotated = int(np.sum(labels != ""))
+        label_source_counts = {
+            src: int(np.sum(label_sources == src))
+            for src in ("expert_pixel", "expert_field")
+        }
+        exported_rows = [int(rows.min()), int(rows.max())] if rows.size else None
+        try:
+            lon_min, lon_max = float(np.nanmin(lons)), float(np.nanmax(lons))
+            lat_min, lat_max = float(np.nanmin(lats)), float(np.nanmax(lats))
+            exported_extent = {"west": lon_min, "south": lat_min, "east": lon_max, "north": lat_max}
+        except ValueError:
+            exported_extent = None
+
+        info = prov.provider_info()
+        provenance: Dict[str, Any] = {
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "endpoint": "/api/export/pixels",
+            "dataset": {
+                "provider": info.name,
+                "root": info.root,
+                "synthetic": bool(info.synthetic),
+                "dataset_id": getattr(prov, "dataset_id", None),
+                "dataset_version": _dataset_version(),
+                "scene_count": info.scene_count,
+            },
+            "scene": {
+                "date": date,
+                "crs": str(crs),
+                "transform": list(transform),
+                "width": W,
+                "height": H,
+                "bands": scene.band_names,
+            },
+            "calibration": calib_records,
+            "qa": {
+                "convention": convention,
+                "config": qa_meta.get("config"),
+                "valid_only": bool(valid_only),
+            },
+            "indices": {
+                name: {
+                    "version": REGISTRY[name].version,
+                    "formula": REGISTRY[name].formula,
+                    "source": index_sources[name],
+                }
+                for name in EXPORT_INDEX_ORDER
+            },
+            "detection": (
+                None if det is None else {
+                    "engine": "cropstress-detection-ensemble-v1",
+                    "mode": det.mode,
+                    "granularity": f"patch_{det.patch_size}px",
+                    "methods": list(det.method_ranks.keys()),
+                    "threshold": det.threshold,
+                    "min_agreement": det.min_agreement,
+                    "note": (
+                        "scores are patch-level percentile ranks assigned to every pixel "
+                        "inside the patch — statistical deviations, NOT verified stress labels"
+                    ),
+                }
+            ),
+            "annotations": {
+                "store": str(annotations().db_path),
+                "labels_matched": n_annotated,
+                "label_semantics": "expert observational interpretation; null when absent",
+                "taxonomy": list(annotations().labels),
+            },
+            "weather": None,
+            "feature_version": _feature_version(),
+            "export": {
+                "scope": scope if not field_id else f"field:{field_id}",
+                "n_candidates": n_candidates,
+                "n_pixels": n_written,
+                "max_pixels": max_pixels,
+                "truncated": bool(truncated),
+                "exported_rows": exported_rows,
+                "columns": header,
+            },
+        }
+        prov_path = fpath.with_suffix(".provenance.json")
+        try:
+            prov_path.write_text(json.dumps(provenance, indent=2, default=str), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("provenance sidecar write failed: %s", exc)
 
         return {
             "date": date,
             "field_id": field_id,
-            "n_pixels": n,
+            "scope": scope if not field_id else f"field:{field_id}",
+            "n_pixels": n_written,
+            "n_candidates": n_candidates,
             "max_pixels": max_pixels,
-            "classes": counts,
-            "thresholds": {"p50": p50, "p90": p90},
+            "truncated": bool(truncated),
+            "exported_rows": exported_rows,
+            "exported_extent": exported_extent,
+            "annotated_pixels": n_annotated,
+            "label_source_counts": label_source_counts,
+            "qa": {"convention": convention, "valid_only": bool(valid_only)},
+            "indices": index_sources,
+            "detection_available": det is not None,
             "filename": fname,
             "download_url": f"/api/exports/{fname}",
+            "provenance_file": prov_path.name,
+            "provenance": provenance,
+            "synthetic": _is_synth(),
+            "note": (
+                "The label column is null unless an expert annotation exists — "
+                "anomaly scores are statistical deviations, never ground truth."
+            ),
         }
 
     @app.get("/api/exports/{fname}")
@@ -643,13 +1112,736 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             raise HTTPException(404, "file not found")
         return FileResponse(path, media_type="text/csv", filename=fname)
 
-    def _v(arr, r, c):
-        if arr is None:
-            return ""
-        v = arr[r, c]
-        if not (isinstance(v, (int, float)) and math.isfinite(float(v))):
-            return ""
-        return round(float(v), 6)
+    # ------------------------------------------------------------ #
+    # Weather (Open-Meteo — reanalysis, never "field measurements")
+    # ------------------------------------------------------------ #
+
+    def _weather_unavailable_payload(exc) -> Dict[str, Any]:
+        return {
+            "available": False,
+            "reason": getattr(exc, "reason", "error"),
+            "detail": getattr(exc, "detail", str(exc))[:400],
+            "weather": None,
+        }
+
+    def _resolve_weather_point(
+        lon: Optional[float], lat: Optional[float], field_id: Optional[str]
+    ) -> tuple:
+        """(lon, lat, location_kind) — pixel coordinates or field centroid."""
+        if lon is not None and lat is not None:
+            return float(lon), float(lat), "point"
+        if field_id:
+            try:
+                fld = provider().get_field(field_id)
+            except (KeyError, _ProviderError) as exc:
+                raise HTTPException(404, f"unknown field_id: {exc}") from exc
+            cx, cy = fld.centroid
+            return float(cx), float(cy), "field_centroid"
+        raise HTTPException(400, "provide lon+lat or field_id")
+
+    @app.get("/api/weather")
+    def weather_history(
+        lon: float, lat: float, start: str, end: str,
+        variables: Optional[str] = None, derive_vpd: bool = True,
+    ) -> Dict[str, Any]:
+        from ..weather.base import WeatherUnavailableError
+
+        wp = weather()
+        if wp is None:
+            return {"available": False, "reason": "weather_disabled", "weather": None}
+        var_list = [v.strip() for v in variables.split(",") if v.strip()] if variables else None
+        try:
+            series = wp.daily_history(lon, lat, start, end, variables=var_list, derive_vpd=derive_vpd)
+        except WeatherUnavailableError as exc:
+            return _weather_unavailable_payload(exc)
+        except Exception as exc:  # noqa: BLE001 — weather must never break the app
+            logger.warning("weather history failed: %s", exc)
+            return {"available": False, "reason": "error", "detail": str(exc)[:400], "weather": None}
+        return {"available": True, "weather": series.to_dict()}
+
+    @app.get("/api/weather/at-date")
+    def weather_at_date(
+        date: str,
+        lon: Optional[float] = None,
+        lat: Optional[float] = None,
+        field_id: Optional[str] = None,
+        windows: str = "0,3,7,14,30",
+        variables: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Window aggregates aligned to one satellite acquisition date."""
+        from datetime import timedelta
+
+        from ..weather.aggregation import aggregate_series_for_date
+        from ..weather.base import WeatherUnavailableError
+
+        wp = weather()
+        if wp is None:
+            return {"available": False, "reason": "weather_disabled", "weather": None}
+        wx_lon, wx_lat, location_kind = _resolve_weather_point(lon, lat, field_id)
+        try:
+            window_list = sorted({int(w) for w in windows.split(",") if w.strip() != ""})
+        except ValueError as exc:
+            raise HTTPException(400, "windows must be comma-separated integers") from exc
+        if not window_list or min(window_list) < 0 or max(window_list) > 365:
+            raise HTTPException(400, "windows must be within [0, 365] days")
+        try:
+            acq = datetime.strptime(date, "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise HTTPException(400, "date must be YYYY-MM-DD") from exc
+        start = (acq - timedelta(days=max(window_list))).isoformat()
+        var_list = [v.strip() for v in variables.split(",") if v.strip()] if variables else None
+        try:
+            series = wp.daily_history(wx_lon, wx_lat, start, date, variables=var_list)
+        except WeatherUnavailableError as exc:
+            return _weather_unavailable_payload(exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("weather at-date failed: %s", exc)
+            return {"available": False, "reason": "error", "detail": str(exc)[:400], "weather": None}
+        aggregates = aggregate_series_for_date(series, date, windows=window_list, variables=var_list)
+        return {
+            "available": True,
+            "location": {"lon": wx_lon, "lat": wx_lat, "kind": location_kind,
+                         "field_id": field_id},
+            "aggregates": aggregates,
+            "weather": series.to_dict(),
+        }
+
+    # ------------------------------------------------------------ #
+    # Expert annotations (independent from detection outputs)
+    # ------------------------------------------------------------ #
+
+    def _resolve_pixel_geometry(payload: AnnotationCreate) -> AnnotationCreate:
+        """Fill in the missing pixel coordinate pair from the scene grid.
+
+        Row/col come from the exact inverse affine transform; lon/lat from the
+        pixel center — never bounds interpolation, never a field centroid.
+        """
+        if payload.entity_type != "pixel":
+            return payload
+        prov = provider()
+        dates = prov.scene_dates()
+        if not dates:
+            return payload
+        ref_date = dates[-1]
+        has_rc = payload.pixel_row is not None and payload.pixel_col is not None
+        has_lonlat = payload.lon is not None and payload.lat is not None
+        try:
+            if has_lonlat and not has_rc:
+                rc = prov.pixel_from_lonlat(ref_date, payload.lon, payload.lat)
+                if rc is None:
+                    raise HTTPException(
+                        400, f"pixel ({payload.lon}, {payload.lat}) outside scene {ref_date}"
+                    )
+                payload.pixel_row, payload.pixel_col = int(rc[0]), int(rc[1])
+            elif has_rc and not has_lonlat:
+                lon, lat = prov.pixel_lonlat(ref_date, payload.pixel_row, payload.pixel_col)
+                payload.lon, payload.lat = round(lon, 6), round(lat, 6)
+            elif has_rc and has_lonlat:
+                pass  # both provided: stored as given (grid of record: ref_date)
+        except _ProviderError as exc:
+            raise HTTPException(400, f"cannot resolve pixel geometry: {exc}") from exc
+        return payload
+
+    @app.get("/api/annotations/taxonomy")
+    def annotation_taxonomy() -> Dict[str, Any]:
+        return {**annotations().taxonomy(), "synthetic_dataset": _is_synth()}
+
+    @app.get("/api/annotations")
+    def annotations_list(
+        entity_type: Optional[str] = None,
+        field_id: Optional[str] = None,
+        label: Optional[str] = None,
+        annotator: Optional[str] = None,
+        status: Optional[str] = None,
+        date: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        limit: int = Query(200, le=2000),
+    ) -> Dict[str, Any]:
+        from ..annotations.store import AnnotationValidationError
+
+        try:
+            rows = annotations().query(
+                entity_type=entity_type, field_id=field_id, label=label,
+                annotator=annotator, status=status, date=date,
+                date_from=date_from, date_to=date_to, limit=limit,
+            )
+        except AnnotationValidationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"annotations": rows, "count": len(rows)}
+
+    @app.post("/api/annotations", status_code=201)
+    def annotation_create(body: AnnotationCreate) -> Dict[str, Any]:
+        from ..annotations.store import AnnotationValidationError
+
+        store = annotations()
+        if body.entity_type == "field":
+            try:
+                fld = provider().get_field(body.field_id or "")
+                if body.lon is None and body.lat is None:
+                    body.lon, body.lat = (round(float(fld.centroid[0]), 6),
+                                          round(float(fld.centroid[1]), 6))
+            except (KeyError, _ProviderError) as exc:
+                raise HTTPException(404, f"unknown field_id: {exc}") from exc
+        else:
+            body = _resolve_pixel_geometry(body)
+        try:
+            ann = store.create(
+                entity_type=body.entity_type,
+                label=body.label,
+                annotator=body.annotator,
+                field_id=body.field_id,
+                pixel_row=body.pixel_row,
+                pixel_col=body.pixel_col,
+                lon=body.lon,
+                lat=body.lat,
+                date_start=body.date_start,
+                date_end=body.date_end,
+                cause=body.cause,
+                confidence=body.confidence,
+                notes=body.notes,
+                evidence_refs=body.evidence_refs,
+                status=body.status,
+                dataset_version=body.dataset_version or _dataset_version(),
+                feature_version=body.feature_version or _feature_version(),
+            )
+        except AnnotationValidationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return ann
+
+    @app.get("/api/annotations/export/csv")
+    def annotations_export_csv(
+        field_id: Optional[str] = None, label: Optional[str] = None,
+        annotator: Optional[str] = None, status: Optional[str] = None,
+        date_from: Optional[str] = None, date_to: Optional[str] = None,
+    ):
+        import csv
+        import io as _io
+
+        rows = annotations().export_rows(
+            field_id=field_id, label=label, annotator=annotator, status=status,
+            date_from=date_from, date_to=date_to, limit=10000,
+        )
+        buf = _io.StringIO()
+        if rows:
+            w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+            w.writeheader()
+            w.writerows(rows)
+        else:
+            buf.write("")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="annotations_{stamp}.csv"'},
+        )
+
+    @app.get("/api/annotations/export/geojson")
+    def annotations_export_geojson(
+        field_id: Optional[str] = None, label: Optional[str] = None,
+        annotator: Optional[str] = None, status: Optional[str] = None,
+        date_from: Optional[str] = None, date_to: Optional[str] = None,
+    ):
+        prov = provider()
+
+        def _field_geometry(fid: str):
+            try:
+                return prov.get_field(fid).geometry
+            except (KeyError, _ProviderError):
+                return None
+
+        gj = annotations().export_geojson(
+            field_geometry_resolver=_field_geometry,
+            field_id=field_id, label=label, annotator=annotator, status=status,
+            date_from=date_from, date_to=date_to, limit=10000,
+        )
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        return Response(
+            content=json.dumps(gj, ensure_ascii=False, default=str),
+            media_type="application/geo+json",
+            headers={"Content-Disposition": f'attachment; filename="annotations_{stamp}.geojson"'},
+        )
+
+    @app.get("/api/annotations/{ann_id}")
+    def annotation_get(ann_id: str, revisions: bool = False) -> Dict[str, Any]:
+        ann = annotations().get(ann_id, with_revisions=revisions)
+        if ann is None:
+            raise HTTPException(404, "annotation not found")
+        return ann
+
+    @app.put("/api/annotations/{ann_id}")
+    def annotation_revise(ann_id: str, body: AnnotationRevise) -> Dict[str, Any]:
+        from ..annotations.store import AnnotationValidationError
+
+        changes = {k: v for k, v in body.model_dump().items()
+                   if k not in ("editor", "comment") and v is not None}
+        try:
+            return annotations().revise(
+                ann_id, editor=body.editor, comment=body.comment, **changes
+            )
+        except AnnotationValidationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/annotations/{ann_id}/review")
+    def annotation_review(ann_id: str, body: AnnotationReview) -> Dict[str, Any]:
+        from ..annotations.store import AnnotationValidationError
+
+        try:
+            return annotations().revise(
+                ann_id,
+                editor=body.editor,
+                comment=body.comment,
+                status=body.status,
+                reviewer=body.reviewer or body.editor,
+                review_comment=body.comment,
+            )
+        except AnnotationValidationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    # ------------------------------------------------------------ #
+    # Expert inspection — complete temporal evidence
+    # ------------------------------------------------------------ #
+
+    INSPECT_SPECTRAL_VARS = ("blue", "green", "red", "nir", "swir1", "swir2", "lst")
+    INSPECT_INDEX_VARS = ("ndvi", "savi", "ndmi", "ndwi", "evi", "msi")
+
+    def _parse_variables(variables: Optional[str]) -> List[str]:
+        all_vars = list(INSPECT_SPECTRAL_VARS) + list(INSPECT_INDEX_VARS)
+        if not variables:
+            return all_vars
+        wanted = [v.strip() for v in variables.split(",") if v.strip()]
+        unknown = [v for v in wanted if v not in all_vars]
+        if unknown:
+            raise HTTPException(400, f"unknown variables {unknown}; available: {all_vars}")
+        return wanted
+
+    def _variable_meta(var_list: List[str]) -> Dict[str, Any]:
+        from ..science.indices import REGISTRY
+
+        meta: Dict[str, Any] = {}
+        for name in var_list:
+            if name in REGISTRY:
+                meta[name] = {
+                    "kind": "derived_index",
+                    "version": REGISTRY[name].version,
+                    "formula": REGISTRY[name].formula,
+                    "unit": "index",
+                }
+            elif name == "lst":
+                meta[name] = {"kind": "thermal", "unit": "kelvin"}
+            else:
+                meta[name] = {"kind": "spectral_band", "unit": "reflectance"}
+        return meta
+
+    def _weather_for_dates(
+        lon: float, lat: float, dates: List[str], windows: List[int], location_kind: str,
+        field_id: Optional[str],
+    ) -> Dict[str, Any]:
+        from ..weather.aggregation import aggregate_series_for_dates
+        from ..weather.base import WeatherUnavailableError
+
+        wp = weather()
+        if wp is None:
+            return {"available": False, "reason": "weather_disabled"}
+        if not dates:
+            return {"available": False, "reason": "no_dates"}
+        from datetime import timedelta
+
+        try:
+            start = (
+                datetime.strptime(min(dates), "%Y-%m-%d").date()
+                - timedelta(days=max(windows) if windows else 0)
+            ).isoformat()
+            series = wp.daily_history(lon, lat, start, max(dates))
+        except WeatherUnavailableError as exc:
+            return {"available": False, "reason": exc.reason, "detail": exc.detail[:400]}
+        except Exception as exc:  # noqa: BLE001
+            return {"available": False, "reason": "error", "detail": str(exc)[:400]}
+        return {
+            "available": True,
+            "location": {"lon": lon, "lat": lat, "kind": location_kind, "field_id": field_id},
+            "aggregates_by_date": aggregate_series_for_dates(series, dates, windows=windows),
+            "provenance": series.provenance.to_dict(),
+            "units": series.units,
+            "derived": series.derived,
+            "disclaimer": (
+                "Open-Meteo historical data is reanalysis (model-derived), "
+                "not direct field measurements."
+            ),
+        }
+
+    def _patch_evidence(det, row: int, col: int) -> Optional[Dict[str, Any]]:
+        ps = int(det.patch_size)
+        gh, gw = det.grid_shape
+        prow, pcol = row // ps, col // ps
+        if prow >= gh or pcol >= gw:
+            return None
+        p = prow * gw + pcol
+        if not bool(det.valid[p]):
+            return {"granularity": f"patch_{ps}px", "patch_valid": False}
+
+        def _f(v):
+            v = float(v)
+            return None if not math.isfinite(v) else round(v, 6)
+
+        return {
+            "granularity": f"patch_{ps}px",
+            "patch_valid": True,
+            "ensemble_rank": _f(det.ensemble[p]),
+            "support_rank": _f(det.support[p]),
+            "flagged": bool(det.flag[p]),
+            "method_agreement": int(det.agreement[p]),
+            "method_ranks": {m: _f(r[p]) for m, r in det.method_ranks.items()},
+            "threshold": det.threshold,
+            "note": "patch-level statistical deviation — not a verified stress label",
+        }
+
+    @app.get("/api/inspect/pixel/history")
+    def inspect_pixel_history(
+        lon: float,
+        lat: float,
+        variables: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        include_weather: bool = True,
+        weather_windows: str = "0,7",
+        include_detection: bool = True,
+    ) -> Dict[str, Any]:
+        """Every observation of one exact pixel across the whole timeline.
+
+        The pixel is resolved per date with the inverse affine transform;
+        missing/invalid observations are explicit nulls with validity flags —
+        never interpolated.
+        """
+        prov = provider()
+        var_list = _parse_variables(variables)
+        dates = [
+            d for d in prov.scene_dates()
+            if (not date_from or d >= date_from) and (not date_to or d <= date_to)
+        ]
+        observations: List[Dict[str, Any]] = []
+        detection_meta: Optional[Dict[str, Any]] = None
+        for date in dates:
+            rc = prov.pixel_from_lonlat(date, lon, lat)
+            entry: Dict[str, Any] = {"date": date}
+            if rc is None:
+                entry.update({"in_scene": False, "values": {v: None for v in var_list}})
+                observations.append(entry)
+                continue
+            row, col = rc
+            window = (row, col, 1, 1)
+            entry["in_scene"] = True
+            entry["row"] = int(row)
+            entry["col"] = int(col)
+            x, y = pixel_center_xy(prov.get_scene(date).raster.transform, row, col)
+            entry["x"], entry["y"] = round(float(x), 3), round(float(y), 3)
+            entry["crs"] = prov.get_scene(date).raster.crs
+
+            values: Dict[str, Any] = {}
+            for name in var_list:
+                if not prov.has_band(date, name):
+                    values[name] = None
+                    continue
+                try:
+                    v = float(prov.read_band(date, name, window=window)[0, 0])
+                except _ProviderError:
+                    values[name] = None
+                    continue
+                values[name] = None if not math.isfinite(v) else round(v, 6)
+            entry["values"] = values
+
+            qa = _qa_at_pixel(prov, date, row, col, window)
+            entry["observation_valid"] = qa.get("valid")
+            entry["qa"] = qa
+
+            fm = prov.field_mask(date)
+            fnum = int(fm[row, col])
+            fl = prov.list_fields()
+            entry["field_id"] = fl[fnum - 1].id if 1 <= fnum <= len(fl) else None
+
+            if include_detection:
+                try:
+                    det = engine().detect(date)
+                    entry["detection"] = _patch_evidence(det, row, col)
+                    if detection_meta is None:
+                        detection_meta = {
+                            "engine": "cropstress-detection-ensemble-v1",
+                            "methods": list(det.method_ranks.keys()),
+                            "granularity": f"patch_{det.patch_size}px",
+                        }
+                except Exception as exc:  # noqa: BLE001
+                    entry["detection"] = None
+                    entry["detection_error"] = str(exc)[:200]
+            observations.append(entry)
+
+        try:
+            windows = sorted({int(w) for w in weather_windows.split(",") if w.strip() != ""})
+        except ValueError:
+            windows = [0, 7]
+        wx: Optional[Dict[str, Any]] = (
+            _weather_for_dates(lon, lat, dates, windows, "point", None)
+            if include_weather
+            else {"available": False, "reason": "not_requested"}
+        )
+
+        in_scene_dates = [o["date"] for o in observations if o.get("in_scene")]
+        field_ids = sorted({o.get("field_id") for o in observations if o.get("field_id")})
+        pixel_annots = []
+        for fid in (field_ids or [None]):
+            for o in observations:
+                if not o.get("in_scene"):
+                    continue
+                if fid is not None and o.get("field_id") != fid:
+                    continue
+                pixel_annots.extend(
+                    annotations().matching_for_pixel(
+                        field_id=o.get("field_id"), pixel_row=o["row"], pixel_col=o["col"],
+                        date=o["date"],
+                    )
+                )
+        seen = set()
+        unique_annots = []
+        for a in pixel_annots:
+            if a["id"] not in seen:
+                seen.add(a["id"])
+                unique_annots.append(a)
+
+        return {
+            "entity": {"type": "pixel", "lon": lon, "lat": lat},
+            "variables": _variable_meta(var_list),
+            "observations": observations,
+            "n_dates": len(dates),
+            "n_in_scene": len(in_scene_dates),
+            "detection": detection_meta,
+            "weather": wx,
+            "annotations": unique_annots,
+            "provenance": {
+                "dataset_version": _dataset_version(),
+                "feature_version": _feature_version(),
+                "coordinate_method": "inverse affine transform (exact pixel)",
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            "synthetic": _is_synth(),
+            "note": (
+                "Anomaly scores are statistical deviations, not verified stress "
+                "labels; missing observations are null, never interpolated."
+            ),
+        }
+
+    @app.get("/api/inspect/field/history")
+    def inspect_field_history(
+        field_id: str,
+        variables: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        include_weather: bool = True,
+        weather_windows: str = "0,7,30",
+        include_detection: bool = True,
+    ) -> Dict[str, Any]:
+        """Per-date statistics over the valid pixels of one field.
+
+        Aggregates cover only pixels inside the field mask that pass QA
+        validity; invalid/cloudy pixels are counted but excluded. Missing
+        dates stay missing — nothing is interpolated.
+        """
+        prov = provider()
+        try:
+            fld = prov.get_field(field_id)
+        except (KeyError, _ProviderError) as exc:
+            raise HTTPException(404, f"unknown field_id: {exc}") from exc
+        var_list = _parse_variables(variables)
+        dates = [
+            d for d in prov.scene_dates()
+            if (not date_from or d >= date_from) and (not date_to or d <= date_to)
+        ]
+
+        series: Dict[str, List[Dict[str, Any]]] = {v: [] for v in var_list}
+        date_rows: List[Dict[str, Any]] = []
+        for date in dates:
+            scene = prov.get_scene(date)
+            fm = prov.field_mask(date)
+            fl = prov.list_fields()
+            num = next((i + 1 for i, f in enumerate(fl) if f.id == field_id), None)
+            field_sel = fm == num if num else np.zeros_like(fm, dtype=bool)
+            n_field = int(field_sel.sum())
+            valid = prov.qa_valid_mask(date)
+            sel = field_sel & valid
+            n_valid = int(sel.sum())
+            entry: Dict[str, Any] = {
+                "date": date,
+                "n_field_pixels": n_field,
+                "n_valid_pixels": n_valid,
+                "valid_fraction": round(n_valid / n_field, 4) if n_field else None,
+            }
+            if n_field == 0:
+                entry["in_scene"] = False
+                date_rows.append(entry)
+                for v in var_list:
+                    series[v].append({"date": date, "stats": None, "reason": "field not in scene"})
+                continue
+            entry["in_scene"] = True
+            fr, fc = np.nonzero(field_sel)
+            r0, r1 = int(fr.min()), int(fr.max()) + 1
+            c0, c1 = int(fc.min()), int(fc.max()) + 1
+            window = (r0, c0, r1 - r0, c1 - c0)
+            local_sel = sel[r0:r1, c0:c1]
+            for v in var_list:
+                if not prov.has_band(date, v):
+                    series[v].append({"date": date, "stats": None, "reason": "band absent"})
+                    continue
+                try:
+                    arr = prov.read_band(date, v, window=window)
+                except _ProviderError as exc:
+                    series[v].append({"date": date, "stats": None, "reason": str(exc)[:120]})
+                    continue
+                vals = arr[local_sel]
+                finite = vals[np.isfinite(vals)]
+                if finite.size == 0:
+                    series[v].append({"date": date, "stats": None, "reason": "no valid observations"})
+                    continue
+                series[v].append({
+                    "date": date,
+                    "stats": {
+                        "n": int(finite.size),
+                        "mean": round(float(np.mean(finite)), 6),
+                        "min": round(float(np.min(finite)), 6),
+                        "max": round(float(np.max(finite)), 6),
+                        "p10": round(float(np.percentile(finite, 10)), 6),
+                        "p50": round(float(np.percentile(finite, 50)), 6),
+                        "p90": round(float(np.percentile(finite, 90)), 6),
+                    },
+                })
+            if include_detection:
+                try:
+                    regs = engine().regions_for_date(date, field_id=field_id)
+                    entry["anomaly_regions"] = [r.to_dict() for r in regs]
+                except Exception as exc:  # noqa: BLE001
+                    entry["anomaly_regions"] = []
+                    entry["detection_error"] = str(exc)[:200]
+            date_rows.append(entry)
+
+        try:
+            windows = sorted({int(w) for w in weather_windows.split(",") if w.strip() != ""})
+        except ValueError:
+            windows = [0, 7, 30]
+        if include_weather:
+            cx, cy = fld.centroid
+            wx = _weather_for_dates(float(cx), float(cy), dates, windows,
+                                    "field_centroid", field_id)
+        else:
+            wx = {"available": False, "reason": "not_requested"}
+
+        try:
+            tracks = [t for t in engine().tracklets() if t.get("field_id") == field_id]
+        except Exception:  # noqa: BLE001
+            tracks = []
+
+        return {
+            "entity": {"type": "field", "field_id": field_id,
+                       "centroid": list(fld.centroid), "area_ha": fld.area_ha},
+            "variables": _variable_meta(var_list),
+            "series": series,
+            "dates": date_rows,
+            "n_dates": len(dates),
+            "tracklets": tracks,
+            "weather": wx,
+            "annotations": annotations().matching_for_field(field_id=field_id),
+            "provenance": {
+                "dataset_version": _dataset_version(),
+                "feature_version": _feature_version(),
+                "aggregation": "valid field pixels only (QA-masked)",
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            "synthetic": _is_synth(),
+            "note": (
+                "Anomaly scores are statistical deviations, not verified stress "
+                "labels; weather is reanalysis, not field measurements."
+            ),
+        }
+
+    # ------------------------------------------------------------ #
+    # Data sources (provenance overview for the UI)
+    # ------------------------------------------------------------ #
+
+    @app.get("/api/data-sources")
+    def data_sources() -> Dict[str, Any]:
+        from ..detection.models import METHOD_NAMES
+        from ..science.indices import REGISTRY_VERSION, index_definitions
+        from ..science.qa import QA_CONVENTIONS
+
+        prov = provider()
+        info = prov.provider_info()
+        wp = weather()
+        qa_conventions = {}
+        for s in prov.list_scenes():
+            qa_conventions[s.date] = (s.quality.qa or {}).get("convention", "none")
+        return {
+            "provider": info.to_dict(),
+            "qa": {
+                "known_conventions": list(QA_CONVENTIONS),
+                "convention_by_scene": qa_conventions,
+            },
+            "indices": {"registry_version": REGISTRY_VERSION,
+                        "definitions": index_definitions()},
+            "detection": {
+                "engine": "cropstress-detection-ensemble-v1",
+                "methods": list(METHOD_NAMES),
+                "clustering_used": False,
+                "note": (
+                    "Unsupervised statistical detection only — no clustering, no "
+                    "automatic Healthy/Stress labels; scores are not ground truth."
+                ),
+            },
+            "weather": wp.source_description() if wp is not None else {"enabled": False},
+            "annotations": annotations().taxonomy(),
+            "dataset_version": _dataset_version(),
+            "feature_version": _feature_version(),
+            "synthetic": _is_synth(),
+        }
+
+    # ------------------------------------------------------------ #
+    # Validation report (written by scripts/validate_real_dataset.py)
+    # ------------------------------------------------------------ #
+
+    @app.get("/api/validation")
+    def validation_report() -> Dict[str, Any]:
+        from ..config import VAR_DIR
+
+        report_path = VAR_DIR / "validation" / "validation_report.json"
+        summary_path = VAR_DIR / "validation" / "validation_summary.md"
+        if not report_path.exists():
+            return {
+                "available": False,
+                "reason": "no_report",
+                "hint": (
+                    "Run: python scripts/validate_real_dataset.py --root <dataset> "
+                    "--out var/validation"
+                ),
+                "expected_path": str(report_path),
+            }
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return {"available": False, "reason": "unreadable",
+                    "detail": str(exc)[:400], "expected_path": str(report_path)}
+        summary = (
+            summary_path.read_text(encoding="utf-8")
+            if summary_path.exists() else None
+        )
+        return {
+            "available": True,
+            "report": report,
+            "summary_markdown": summary,
+            "path": str(report_path),
+            "note": (
+                "Software validation of dataset handling. Passing these checks "
+                "is NOT scientific validation of results on real archives."
+            ),
+        }
 
     # ------------------------------------------------------------ #
     # Memory
@@ -762,7 +1954,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "endpoints": [
                 "/api/health", "/api/overview", "/api/fields", "/api/scenes",
                 "/api/tiles/{layer}/{date}/{z}/{x}/{y}.png", "/api/inspect",
+                "/api/inspect/pixel/history", "/api/inspect/field/history",
                 "/api/anomalies", "/api/anomaly-tracks", "/api/detection/run",
+                "/api/weather", "/api/weather/at-date",
+                "/api/annotations", "/api/annotations/taxonomy",
+                "/api/annotations/export/csv", "/api/annotations/export/geojson",
+                "/api/export/pixels", "/api/data-sources",
                 "/api/agent/investigate", "/api/agent/jobs", "/api/agent/tools",
                 "/api/investigations", "/api/memory", "/api/settings",
             ],

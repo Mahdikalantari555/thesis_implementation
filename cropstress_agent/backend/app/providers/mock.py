@@ -48,6 +48,10 @@ class MockGeoDataProvider(GeoDataEngineAdapter):
             manifest=manifest,
             synthetic=True,
             scene_subdir=manifest.get("scene_subdir", "scenes"),
+            # The demo generator writes a categorical QA band (0 clear,
+            # 1 cloud, 2 missing, 3 water/road) — never Landsat bit rules.
+            qa_convention=str(manifest.get("qa_convention", "demo_categorical")),
+            product=manifest.get("product"),
         )
         self.manifest = manifest
 

@@ -12,21 +12,32 @@ DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # Band names known to the application. Core bands are required for spectral
 # analysis; everything else is optional and must never be assumed present.
 CORE_BANDS: Tuple[str, ...] = ("blue", "green", "red", "nir")
-OPTIONAL_BANDS: Tuple[str, ...] = ("swir1", "swir2", "ndvi", "ndmi", "lst", "qa")
+OPTIONAL_BANDS: Tuple[str, ...] = (
+    "swir1", "swir2", "ndvi", "savi", "ndmi", "ndwi", "evi", "msi", "lst", "qa",
+)
 KNOWN_BANDS: Tuple[str, ...] = CORE_BANDS + OPTIONAL_BANDS
 
 # File stem -> band name (case-insensitive). Future GeoDataEngine layouts may
 # add aliases here without touching any other module.
 BAND_FILE_ALIASES: Dict[str, str] = {
-    "blue": "blue", "b02": "blue", "sr_b2": "blue",
-    "green": "green", "b03": "green", "sr_b3": "green",
-    "red": "red", "b04": "red", "sr_b4": "red",
-    "nir": "nir", "b08": "nir", "nir08": "nir", "sr_b8": "nir",
-    "swir1": "swir1", "b11": "swir1", "sr_b11": "swir1",
-    "swir2": "swir2", "b12": "swir2", "sr_b12": "swir2",
+    "blue": "blue", "b02": "blue", "sr_b2": "blue", "sr_band2": "blue",
+    "green": "green", "b03": "green", "sr_b3": "green", "sr_band3": "green",
+    "red": "red", "b04": "red", "sr_b4": "red", "sr_band4": "red",
+    "nir": "nir", "b08": "nir", "nir08": "nir", "sr_b5": "nir", "sr_b8": "nir", "sr_band5": "nir",
+    "swir1": "swir1", "swir16": "swir1", "b11": "swir1", "sr_b6": "swir1",
+    "sr_b11": "swir1", "swir_1": "swir1", "sr_band6": "swir1",
+    "swir2": "swir2", "swir22": "swir2", "b12": "swir2", "sr_b7": "swir2",
+    "sr_b12": "swir2", "swir_2": "swir2", "sr_band7": "swir2",
     "ndvi": "ndvi", "evi": "evi", "ndmi": "ndmi", "nbr": "nbr",
-    "lst": "lst", "temperature": "lst", "thermal": "lst",
-    "qa": "qa", "scl": "qa", "cloud_mask": "qa",
+    "savi": "savi", "ndwi": "ndwi", "msi": "msi", "optram": "optram",
+    "lst": "lst", "temperature": "lst", "thermal": "lst", "lwir11": "lst",
+    "st_b10": "lst", "st_band10": "lst",
+    # QA bands: the primary validity mask per sensor (qa_pixel / scl / fmask).
+    # Sentinel-2's qa60 (cirrus/cloud probability bits) is supplementary — it
+    # keeps its own name and is never treated as the validity mask while scl
+    # exists.
+    "qa": "qa", "qa_pixel": "qa", "scl": "qa", "fmask": "qa", "cloud_mask": "qa",
+    "qa60": "qa60",
 }
 
 
@@ -43,6 +54,10 @@ class BandInfo:
     unit: str = "reflectance"
     optional: bool = True
     description: str = ""
+    # None = infer from source dtype (integer DN -> apply scale/offset);
+    # False = force application even for float sources; True = already
+    # calibrated on disk (never rescale). See app.science.calibration.
+    calibrated_on_disk: Optional[bool] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -55,6 +70,7 @@ class BandInfo:
             "unit": self.unit,
             "optional": self.optional,
             "description": self.description,
+            "calibrated_on_disk": self.calibrated_on_disk,
         }
 
 
@@ -93,6 +109,9 @@ class SceneQuality:
     cloud_fraction: float = 0.0
     notes: str = ""
     missing_fields: List[str] = field(default_factory=list)
+    # QA decoding metadata: resolved convention, mask configuration, source
+    # band, and (when computed) validity fractions. See app.science.qa.
+    qa: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -100,6 +119,7 @@ class SceneQuality:
             "cloud_fraction": round(float(self.cloud_fraction), 4),
             "notes": self.notes,
             "missing_fields": list(self.missing_fields),
+            "qa": dict(self.qa),
         }
 
 
@@ -108,7 +128,9 @@ class SceneMetadata:
     date: str
     scene_dir: str
     bands: Dict[str, BandInfo]
-    raster: RasterMeta
+    # None for zarr-only GeoDataEngine scenes (declared bands, no readable
+    # grid in this deployment); extra["read_error"] explains the limitation.
+    raster: Optional[RasterMeta]
     quality: SceneQuality = field(default_factory=SceneQuality)
     extra: Dict[str, Any] = field(default_factory=dict)
 
@@ -132,7 +154,9 @@ class SceneMetadata:
             "band_names": self.band_names,
             "missing_optional": self.missing_optional,
             "has_core_bands": self.has_core_bands,
-            "raster": self.raster.to_dict(),
+            # None for zarr-only scenes (declared bands, no readable grid);
+            # extra.read_error explains why.
+            "raster": self.raster.to_dict() if self.raster is not None else None,
             "quality": self.quality.to_dict(),
             "extra": self.extra,
         }
@@ -187,6 +211,10 @@ class ProviderInfo:
     field_count: int
     description: str
     bands_by_scene: Dict[str, List[str]] = field(default_factory=dict)
+    # Per-date inferred satellite (GeoDataEngine archives mix sensors).
+    satellites_by_scene: Dict[str, str] = field(default_factory=dict)
+    # Product output folders found under products/ (GeoDataEngine indices).
+    products: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -197,4 +225,6 @@ class ProviderInfo:
             "field_count": self.field_count,
             "description": self.description,
             "bands_by_scene": self.bands_by_scene,
+            "satellites_by_scene": self.satellites_by_scene,
+            "products": self.products,
         }

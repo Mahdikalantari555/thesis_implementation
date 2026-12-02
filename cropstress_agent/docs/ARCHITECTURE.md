@@ -1,41 +1,62 @@
 # CropStress Agent — Architecture
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  Frontend  (SvelteKit · TypeScript · Tailwind · MapLibre GL JS)          │
-│  Overview │ Discovery Workspace │ Agent Console │ Memory │ History │ Settings │
-└────────────────────────────────┬─────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│  Frontend  (SvelteKit · TypeScript · Tailwind · MapLibre GL JS)            │
+│  Overview │ Interactive Map │ Expert Inspection │ Anomaly Detection │       │
+│  Annotation Management │ Investigations │ Data Sources │ Validation        │
+│  (secondary: Agent Console · Spatial Memory · Settings)                    │
+└────────────────────────────────┬───────────────────────────────────────────┘
                                  │ REST + XYZ tiles (same origin)
-┌────────────────────────────────▼─────────────────────────────────────────┐
-│  API  (FastAPI)                                                          │
-│  /api/health /overview /fields /scenes /tiles/… /inspect /anomalies      │
-│  /api/agent/investigate /agent/jobs/{id} /investigations /memory /settings│
-└────────────────────────────────┬─────────────────────────────────────────┘
+┌────────────────────────────────▼───────────────────────────────────────────┐
+│  API  (FastAPI)                                                            │
+│  /api/health /overview /fields /scenes /tiles/… /inspect                   │
+│  /api/inspect/pixel/history /inspect/field/history   (expert inspection)   │
+│  /api/weather /weather/at-date                       (Open-Meteo overlay)  │
+│  /api/annotations … /review /export/csv /export/geojson (expert labels)    │
+│  /api/anomalies /anomaly-tracks /detection/run                             │
+│  /api/export/pixels (+ .provenance.json sidecar) /api/data-sources         │
+│  /api/validation /api/agent/investigate /agent/jobs/{id}                   │
+│  /api/investigations /memory /settings                                     │
+└────────────────────────────────┬───────────────────────────────────────────┘
                                  │
-        ┌────────────────────────┼───────────────────────────┐
-        │                        │                           │
-┌───────▼────────┐    ┌──────────▼─────────┐    ┌───────────▼──────────┐
-│ Agent          │    │ Detection engine   │    │ Perception           │
-│  Planner       │    │  patch features    │    │  evidence bundles    │
-│  13 typed tools│───▶│  6 unsupervised    │───▶│  RGB/CIR/NDVI/NDMI/  │
-│  Executor      │    │  methods + ranks   │    │  LST/anomaly/ before │
-│  Evaluator     │    │  regions+tracklets │    │  -after (PIL)        │
-│  Report gen    │    │  persistence/conf  │    │  vision API or       │
-└───────┬────────┘    └──────────┬─────────┘    │  local heuristic     │
-        │                        │              └───────────┬──────────┘
-        │                        │                          │
-┌───────▼────────────────────────▼──────────────────────────▼──────────┐
-│  Providers (GeoDataProvider ABC)                                      │
-│   MockGeoDataProvider  →  demo_data/ manifest.json (synthetic, seeded)│
-│   GeoDataEngineAdapter →  future real archive (drop-in)               │
-│   windowed lazy reads · band aliases · alignment validation           │
-└───────────────────────────────────────────────────────────────────────┘
+   ┌──────────────┬──────────────┼──────────────┬─────────────────┐
+   │              │              │              │                 │
+┌──▼──────────┐ ┌─▼────────────┐ ┌▼───────────┐ ┌▼──────────────┐ ┌▼───────────────┐
+│ Agent       │ │ Detection    │ │ Perception │ │ Annotations   │ │ Weather        │
+│  Planner    │ │  engine      │ │  evidence  │ │  expert store │ │  Open-Meteo    │
+│  13 tools   │─▶ 6 unsuper-  │─▶ bundles   │ │  SQLite,      │ │  archive API   │
+│  Executor   │ │  vised stats │ │  RGB/CIR/  │ │  append-only  │ │  disk cache    │
+│  Evaluator  │ │  + ranks     │ │  NDVI/…    │ │  revisions    │ │  antecedent    │
+│  Report gen │ │  regions +   │ │  (PIL)     │ │  CSV/GeoJSON  │ │  windows       │
+└──┬──────────┘ │  tracklets   │ └─┬──────────┘ └─┬─────────────┘ └─┬──────────────┘
+   │            └─┬────────────┘   │              │                 │
+   │              │        ┌───────▼──────────────▼─────────────────▼───────┐
+   │              │        │  app/science — the scientific core             │
+   │              │        │  qa.py          Landsat C2 QA_PIXEL bitwise    │
+   │              │        │                 decoder + conventions + masks  │
+   │              │        │  calibration.py nodata→NaN first, scale/offset │
+   │              │        │                 exactly once, range checks     │
+   │              │        │  indices.py     registry v2 (NDVI SAVI NDMI    │
+   │              │        │                 NDWI EVI MSI), versioned, NaN  │
+   │              │        │  spatial.py     true-affine pixel↔lon/lat      │
+   │              │        └───────┬────────────────────────────────────────┘
+   │              │                │
+┌──▼──────────────▼────────────────▼────────────────────────────────────────┐
+│  Providers (GeoDataProvider ABC)                                          │
+│   MockGeoDataProvider  →  demo_data/ manifest.json (synthetic, seeded)    │
+│   GeoDataEngineAdapter →  real archive (drop-in; convention-aware QA,     │
+│                           calibrated reads, alignment validation)         │
+│   windowed lazy reads · band aliases · QA valid/water masks per scene     │
+└───────────────────────────────────────────────────────────────────────────┘
         │
 ┌───────▼───────────────────────┐   ┌────────────────────────────────────┐
 │ GeoMemory (SQLite)            │   │ LLM (optional, OpenAI/Gemini/      │
-│  investigations · trace ·     │   │ OpenRouter) — planning/tool select/│
-│  report · memory_records ·    │   │ report polish ONLY. Never sees     │
-│  geometry · feedback · kv     │   │ rasters, never fabricates results. │
+│  investigations (+ dataset    │   │ OpenRouter) — planning/tool select/│
+│  provenance, real synthetic   │   │ report polish ONLY. Never sees     │
+│  flag) · trace · report ·     │   │ rasters, never fabricates results. │
+│  memory_records · feedback    │   │ Prompt wording follows the actual  │
+│                               │   │ data provenance (real vs demo).    │
 └───────────────────────────────┘   └────────────────────────────────────┘
 ```
 
@@ -50,30 +71,72 @@
    (`kind, tool, args, ok, result, duration_ms, reasoning_summary`).
 3. **Observation collector** accumulates the trace; region results are written to
    **GeoMemory** immediately (field, geometry, date, type, score, confidence, sources).
+   The investigation record persists the **dataset provenance** (provider, root,
+   dataset_id, scene count, real synthetic flag) at creation time.
 4. **Evidence evaluator** scores coverage of required evidence classes
    (detection / regions / temporal / spatial / visual / memory) → verdict + confidence.
 5. **Report generator** assembles the structured report from the *persisted* trace —
    numbers only ever come from local tool results — plus Markdown export.
-   Optional LLM polish rewrites narrative text only.
+   Disclaimers and narratives branch on the recorded provenance (synthetic demo vs
+   real observation data). Optional LLM polish rewrites narrative text only.
 6. Status → `completed`; the UI polls `/api/agent/jobs/{id}` for progress.
+
+## Scientific core (`app/science/`)
+
+All physically-meaningful transformations live here and nowhere else:
+
+- **QA** — `qa.py` resolves a per-scene convention (`landsat_c2_qa_pixel` bitwise with
+  fill/dilated-cloud/cirrus/cloud/shadow/snow/clear/water flags **and confidence
+  levels**; `sentinel2_scl` class-based; `demo_categorical`; `none`) and produces valid
+  and water masks from an explicit, configurable `QAMaskConfig`. Bit rules are never
+  applied across sensors.
+- **Calibration** — `calibration.py` converts nodata→NaN *first* (on raw DN), then
+  applies scale/offset **exactly once** and only to unscaled integer DN sources
+  (float rasters are assumed calibrated on disk; a non-unit scale tag on a float source
+  is recorded as a problem, not applied — double-scaling guard). Landsat C2 Level-2
+  defaults: SR `scale=2.75e-5, offset=-0.2`; ST `scale=0.00341802, offset=+149.0` K.
+  Every read produces a calibration **record** (parameters, nodata handling, unit,
+  out-of-range fraction, problems) used by exports and provenance sidecars.
+- **Indices** — `indices.py` registry v2: NDVI, SAVI (L=0.5), NDMI, NDWI (McFeeters),
+  EVI, MSI — each with formula, version id, required bands and valid range. Invalid
+  inputs propagate to NaN; values are never fabricated. `REGISTRY_VERSION` is part of
+  every feature-version stamp.
+- **Spatial** — `spatial.py`: pixel centers and inverse pixel lookup via the **true
+  affine transform** (scalar + vectorized, CRS-aware). Clicked coordinates always
+  resolve to the exact clicked pixel; field masks are exact rasterizations.
 
 ## Detection pipeline
 
 ```
-scene bands (windowed) → 8 px patch grid (median/quantiles, valid/qa/field fractions)
+scene bands (windowed, calibrated, QA-masked per convention)
+  → 8 px patch grid (median/quantiles, valid/qa/field fractions)
   → per-field robust normalization (median/MAD) for spectral features
   → methods: robust_zscore · isolation_forest · lof · robust_mahalanobis
              temporal_deviation (seasonal-median removed) · spatial_deviation (ring z)
   → percentile ranks → agreement voting (z-gate + spectral agreement, temporal path)
   → connected components → regions (area, score, support, geometry)
   → tracklets across dates (IoU matching) → persistence, trend slope
-  → classification: persistent / temporal-growth / spatial / spectral / uncertain
+  → anomaly TYPES: persistent / temporal-growth / spatial / spectral / uncertain
   → confidence = f(method agreement, score, persistence)
   → disk cache keyed on manifest fingerprint
 ```
 
+**No clustering anywhere.** K-Means / DBSCAN / hierarchical / GMM are prohibited in
+detection and labeling paths; `tests/test_no_clustering.py` is an architectural guard
+that fails the build if any clustering API or fabricated label literal
+(`"healthy"`, `"low_stress"`, `"high_stress"`, causal-class strings) reappears in
+detection/science/annotation/API/provider sources.
+
+Detection outputs are **continuous anomaly scores + evidence only** — never
+Healthy/Stress classes and never causal diagnoses. Ground-truth labels exist only as
+**expert annotations** (dedicated store, append-only revisions, explicit temporal
+scope, optional cause kept separate, CSV/GeoJSON export, `label_source` always
+declared; field annotations never propagate to pixels).
+
 Design rules that are load-bearing (do not regress):
 
+- QA validity comes from the **provider's convention-aware masks**
+  (`qa_valid_mask` / `qa_water_mask`) — never raw QA-value equality checks in the engine;
 - field coverage gate uses a **boolean** field mask (`field_frac ≥ 0.95`) — block-means
   over index-valued masks admit edge/background mixtures;
 - spectral methods run on **per-field normalized** features;
@@ -81,14 +144,44 @@ Design rules that are load-bearing (do not regress):
 - the standalone spatial path is *reported* but not used for flagging (texture FPs);
 - flag rule: `z ≥ 4.5 & spectral agreement ≥ 2`, or temporal rank ≥ 0.975 with z-gate.
 
+## Weather overlay (`app/weather/`)
+
+Open-Meteo **historical (reanalysis)** daily series: min/max/mean temperature,
+precipitation, relative humidity, dew point, wind, shortwave radiation, ET0
+(FAO), plus derived VPD (Tetens). Antecedent windows 0/3/7/14/30 days before each
+acquisition; aggregation rules per variable (mean vs sum) with `n_obs` reported —
+partial windows are flagged, never padded. Disk cache keyed by request hash with
+max-age + stale-serve; retries with backoff; offline mode degrades to
+`{"available": false, "reason": …}` and never blocks observation panels. The UI and
+API always mark weather as **reanalysis, not field measurements**.
+
+## Pixel export (scientific contract)
+
+`GET /api/export/pixels` writes CSV + a `.provenance.json` sidecar:
+
+- coordinates from the exact affine transform (row/col, x/y, lon/lat, CRS);
+- calibrated bands, registry indices (computed vs file source recorded), decoded QA
+  (flags + confidence for Landsat C2, class for categorical conventions), validity;
+- patch-granularity detection evidence (ensemble/support ranks, per-method ranks);
+- `label` is **null unless an expert annotation exists** — pixel annotations take
+  precedence over field annotations (`label_source = expert_pixel | expert_field`),
+  ranked reviewed > submitted > draft; the old percentile-based
+  healthy/low_stress/high_stress labeling is **removed** (breaking change);
+- chunked windowed reads (65 536 rows-major), `max_pixels` with explicit
+  `truncated` + exported extent reporting; dataset/scene/calibration/QA/index/
+  detection/annotation provenance blocks with dataset & feature versions.
+
 ## Safety properties
 
 | Property | Enforcement |
 |---|---|
 | No whole-raster LLM uploads | LLM client only receives plan-level text; tools never pass arrays to it |
 | No fabricated results | Trace entries are written only by local tool execution; LLM tool args validated against real ids/dates; failures recorded as failures |
-| No causal claims | Reports use *hypotheses only* wording; vision output includes limitations; banned-phrase test in suite |
-| Synthetic labelling | Overview badge, report disclaimer, evidence bundle `synthetic: true`, footer |
+| No clustering / no fabricated labels | Guard test scans sources for clustering APIs and label literals; export label column is expert-only |
+| No causal claims | Reports use *hypotheses only* wording; vision output includes limitations; banned-phrase test in suite; cause attribution optional and expert-only |
+| Honest provenance | Synthetic flag flows from the actual provider into memory, reports, vision prompts, UI chip/footer and export sidecars — never hardcoded |
+| Calibration integrity | nodata→NaN before scaling; scale/offset once (double-scaling guard); records attached to every read |
+| No silent interpolation | Missing observations are explicit nulls with validity flags (charts render gaps); partial weather windows flagged |
 | Credentials | env / `.env` only; `public_dict` redacts keys; settings API rejects unknown keys |
 | CPU-only | numpy/scipy/sklearn; MinCovDet capped; windowed reads; no GPU paths |
 
@@ -97,12 +190,33 @@ Design rules that are load-bearing (do not regress):
 - anomaly regions cached on disk keyed by manifest sha256 (+ warm on startup);
 - XYZ tiles: per-tile PNG LRU (384) + per-scene layer PNG LRU (24);
 - evidence bundles rendered once, referenced by `bundle_id`;
-- investigations run in worker threads (`JobManager`) with progress polling.
+- weather: request-hash disk cache with max-age and stale-serve;
+- exports: chunked windowed reads keep peak RAM bounded (see validation report for
+  measured timing/RAM on the reference hardware);
+- investigations run in worker threads (`JobManager`) with progress polling;
+- `scripts/validate_real_dataset.py` runs the full integrity workflow (discovery →
+  calibration → alignment → QA → indices → field aggregation → pixel round-trip →
+  export correctness → timing/RAM) against any GeoData Engine-compatible archive and
+  writes a machine-readable `validation_report.json` + `validation_summary.md`.
+  Passing these software checks is never reported as scientific validation.
 
 ## Frontend
 
 SvelteKit SPA (`ssr=false`), dark scientific theme (bg `#070b10`, accent `#35d0a5`),
 MapLibre GL with CARTO dark basemap + our XYZ overlay, anomaly colours:
 spectral `#fbbf24`, temporal `#f472b6`, spatial `#a78bfa`, persistent `#fb7185`,
-uncertain `#94a3b8`. In production the FastAPI app serves `frontend/build/` (SPA fallback);
+uncertain `#94a3b8`.
+
+Main navigation follows the expert-review workflow: **Expert Inspection** (`/expert`)
+is the primary workspace — pixel/field click modes, variable-toggled dependency-free
+SVG time-series charts with explicit gaps and QA markers, weather strip with
+antecedent-window aggregates, detection evidence at declared granularity, and the
+in-context annotation form. `/annotations` manages the expert label store (filters,
+append-only revision history, review workflow, CSV/GeoJSON export). `/map` is the
+layer browser, `/workspace` the anomaly-detection view, `/data-sources` the
+provenance overview, `/validation` the validation & reports page. The header chip and
+footer disclaimer render from the **actual provider** (`synthetic demo data` vs
+`real observation data`) — never hardcoded.
+
+In production the FastAPI app serves `frontend/build/` (SPA fallback);
 in development `npm run dev` proxies `/api` → `:8000`.

@@ -7,6 +7,7 @@
   let loading = true;
   let error = '';
   let tab: 'overview' | 'trace' | 'report' = 'overview';
+  function setTab(id: string) { tab = id as typeof tab; }
 
   onMount(load);
   async function load() {
@@ -98,7 +99,7 @@
             {#each [['overview', 'Overview'], ['trace', 'Trace'], ['report', 'Report']] as [id, label]}
               <button
                 class="px-3 py-1.5 text-xs -mb-px border-b-2 {tab === id ? 'border-accent text-accent' : 'border-transparent text-dim hover:text-txt'}"
-                on:click={() => (tab = id)}
+                on:click={() => setTab(id)}
               >{label}</button>
             {/each}
           </div>

@@ -94,6 +94,24 @@ class Settings:
     max_agent_steps: int = 14
     precompute_anomalies: bool = True
 
+    # Scientific QA (empty = auto-resolve per dataset; see app.science.qa)
+    qa_convention: str = ""
+    # Declared source product for calibration defaults, e.g. "landsat_c2_level2"
+    data_product: str = ""
+
+    # Expert annotation taxonomy overrides (comma-separated; empty = defaults
+    # from app.annotations.store). Labels are observational interpretations.
+    annotation_labels: str = ""
+    annotation_causes: str = ""
+
+    # Weather (Open-Meteo; see app.weather)
+    weather_enabled: bool = True
+    weather_timeout_s: float = 20.0
+    weather_max_retries: int = 3
+    weather_max_age_days: int = 7
+    weather_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    weather_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+
     # Server
     host: str = "0.0.0.0"
     port: int = 8000
@@ -124,6 +142,20 @@ class Settings:
             vision_model=_env("VISION_MODEL", ""),
             max_agent_steps=_env_int("MAX_AGENT_STEPS", 14),
             precompute_anomalies=_env_bool("PRECOMPUTE_ANOMALIES", True),
+            qa_convention=_env("QA_CONVENTION", ""),
+            data_product=_env("DATA_PRODUCT", ""),
+            annotation_labels=_env("ANNOTATION_LABELS", ""),
+            annotation_causes=_env("ANNOTATION_CAUSES", ""),
+            weather_enabled=_env_bool("WEATHER_ENABLED", True),
+            weather_timeout_s=float(_env("WEATHER_TIMEOUT_S", "20") or 20),
+            weather_max_retries=_env_int("WEATHER_MAX_RETRIES", 3),
+            weather_max_age_days=_env_int("WEATHER_MAX_AGE_DAYS", 7),
+            weather_archive_url=_env(
+                "WEATHER_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"
+            ),
+            weather_forecast_url=_env(
+                "WEATHER_FORECAST_URL", "https://api.open-meteo.com/v1/forecast"
+            ),
             host=_env("HOST", "0.0.0.0"),
             port=_env_int("PORT", 8000),
             log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
@@ -149,6 +181,18 @@ class Settings:
             problems.append(
                 f"GEO_DATA_ENGINE_ROOT does not exist: {self.geo_data_engine_root}"
             )
+        if self.qa_convention:
+            from .science.qa import QA_CONVENTIONS
+
+            if self.qa_convention.strip().lower() not in QA_CONVENTIONS:
+                problems.append(
+                    f"QA_CONVENTION must be one of {QA_CONVENTIONS} (or empty for auto), "
+                    f"got '{self.qa_convention}'."
+                )
+        if self.weather_timeout_s <= 0:
+            problems.append("WEATHER_TIMEOUT_S must be > 0.")
+        if self.weather_max_retries < 0:
+            problems.append("WEATHER_MAX_RETRIES must be >= 0.")
 
         if self.llm_provider not in LLM_PROVIDERS:
             problems.append(f"LLM_PROVIDER must be one of {LLM_PROVIDERS}, got '{self.llm_provider}'.")
@@ -248,6 +292,11 @@ class Settings:
 RUNTIME_SETTING_KEYS = (
     "data_provider",
     "geo_data_engine_root",
+    "qa_convention",
+    "data_product",
+    "weather_enabled",
+    "weather_timeout_s",
+    "weather_max_age_days",
     "llm_provider",
     "llm_base_url",
     "llm_api_key",

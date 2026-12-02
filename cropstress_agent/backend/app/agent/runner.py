@@ -157,8 +157,21 @@ class AgentRunner:
             f"llm:{settings.llm_provider}:{settings.llm_model}" if llm_configured else "offline_planner"
         )
 
+        # Honest provenance: the investigation's synthetic flag reflects the
+        # actual data provider — real-data investigations are recorded as
+        # real, synthetic experiments stay explicitly identified.
+        prov_info = self.ctx.provider.provider_info()
+        dataset_prov = {
+            "provider": prov_info.name,
+            "root": prov_info.root,
+            "synthetic": bool(prov_info.synthetic),
+            "scene_count": prov_info.scene_count,
+            "field_count": prov_info.field_count,
+            "dataset_id": getattr(self.ctx.provider, "dataset_id", None),
+            "seed": getattr(self.ctx.provider, "seed", None),
+        }
         inv_id = investigation_id or memory.create_investigation(
-            request, intent=None, synthetic=True
+            request, intent=None, synthetic=bool(prov_info.synthetic), dataset=dataset_prov
         )
         trace: List[Dict[str, Any]] = []
         self._bundle_stack = []

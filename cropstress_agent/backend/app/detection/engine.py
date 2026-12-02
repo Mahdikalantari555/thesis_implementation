@@ -141,14 +141,14 @@ class AnomalyEngine:
         elif "nir" in out and "swir1" in out:
             denom = out["nir"] + out["swir1"]
             out["ndmi"] = np.where(np.abs(denom) > 1e-6, (out["nir"] - out["swir1"]) / denom, np.nan)
-        # Quality mask: qa != 0 -> not usable for detection
-        if "qa" in scene.bands:
-            qa = self.provider.read_band(date, "qa")
-            clear = np.isfinite(qa) & (qa == 0)
-            water = np.isfinite(qa) & (qa == 3)
-        else:
-            clear = np.ones_like(out["ndvi"], dtype=bool) if "ndvi" in out else None
-            water = np.zeros_like(clear, dtype=bool) if clear is not None else None
+        # Quality mask: provider-decoded QA validity (convention-aware —
+        # Landsat C2 QA_PIXEL is a bitmask, the demo band is categorical; the
+        # engine must never assume one convention for the other).
+        clear = self.provider.qa_valid_mask(date)
+        water = self.provider.qa_water_mask(date)
+        if "ndvi" in out and clear.shape != out["ndvi"].shape:  # defensive
+            clear = np.ones_like(out["ndvi"], dtype=bool)
+            water = np.zeros_like(clear, dtype=bool)
         out["_clear"] = clear
         out["_water"] = water
         return out

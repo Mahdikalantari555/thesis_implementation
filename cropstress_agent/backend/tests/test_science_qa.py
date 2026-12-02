@@ -1,0 +1,231 @@
+"""QA decoding tests: Landsat C2 QA_PIXEL bitwise logic, convention routing.
+
+Reference: Landsat Collection 2 Level-2 QA_PIXEL bit layout
+(0 fill, 1 dilated cloud, 2 cirrus, 3 cloud, 4 cloud shadow, 5 snow,
+6 clear, 7 water; 2-bit confidence fields: cloud 8-9, shadow 10-11,
+snow 12-13, cirrus 14-15).
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from app.science.qa import (
+    QA_CONVENTIONS,
+    QAMaskConfig,
+    decode_qa_pixel,
+    default_config,
+    resolve_convention,
+    summarize_qa,
+    valid_mask,
+)
+
+
+def _bits(**flags_and_confs) -> int:
+    """Build a QA_PIXEL value from bit names and confidence levels."""
+    bit_pos = {
+        "fill": 0, "dilated_cloud": 1, "cirrus": 2, "cloud": 3,
+        "cloud_shadow": 4, "snow": 5, "clear": 6, "water": 7,
+    }
+    conf_pos = {"cloud": 8, "cloud_shadow": 10, "snow": 12, "cirrus": 14}
+    conf_rank = {"none": 0, "low": 1, "medium": 2, "high": 3}
+    v = 0
+    for name, value in flags_and_confs.items():
+        if name.endswith("_conf"):
+            base = name[: -len("_conf")]
+            v |= conf_rank[value] << conf_pos[base]
+        elif name in bit_pos:
+            if value:
+                v |= 1 << bit_pos[name]
+        else:
+            raise AssertionError(f"unknown flag {name}")
+    return v
+
+
+# --------------------------------------------------------------------------- #
+# Bitwise decoding
+# --------------------------------------------------------------------------- #
+
+def test_decode_known_bitmask():
+    # cloud + clear + high cloud confidence
+    qa = np.array([_bits(cloud=True, clear=True, cloud_conf="high")], dtype=np.uint16)
+    assert qa[0] == 840  # pinned numeric example
+    d = decode_qa_pixel(qa)
+    assert bool(d["cloud"][0]) and bool(d["clear"][0])
+    assert not bool(d["fill"][0]) and not bool(d["cloud_shadow"][0])
+    assert int(d["cloud_confidence"][0]) == 3  # high
+    assert int(d["cirrus_confidence"][0]) == 0
+
+
+def test_all_single_bits_decode():
+    names = ["fill", "dilated_cloud", "cirrus", "cloud", "cloud_shadow", "snow", "clear", "water"]
+    for i, name in enumerate(names):
+        d = decode_qa_pixel(np.array([1 << i], dtype=np.uint16))
+        for j, other in enumerate(names):
+            assert bool(d[other][0]) == (i == j), (name, other)
+
+
+def test_default_mask_invalidates_cloud_conditions():
+    cfg = default_config("landsat_c2_qa_pixel")
+    qa = np.array([
+        _bits(clear=True),                                   # valid
+        _bits(cloud=True),                                   # invalid
+        _bits(cloud_shadow=True),                            # invalid
+        _bits(fill=True),                                    # invalid
+        _bits(dilated_cloud=True),                           # invalid
+        _bits(cirrus=True),                                  # invalid
+        _bits(snow=True),                                    # invalid
+        _bits(water=True),                                   # valid by default
+        _bits(clear=True, cloud_conf="high"),                # invalid via confidence
+    ], dtype=np.uint16)
+    mask = valid_mask(qa, cfg)
+    assert mask.tolist() == [True, False, False, False, False, False, False, True, False]
+
+
+def test_confidence_threshold_configurable():
+    qa = np.array([
+        _bits(cloud_conf="low"),
+        _bits(cloud_conf="medium"),
+        _bits(cloud_conf="high"),
+    ], dtype=np.uint16)
+    # Only confidence-gated invalidation, threshold high
+    cfg_high = QAMaskConfig(
+        convention="landsat_c2_qa_pixel",
+        invalid_bits=(),
+        confidence_conditions=("cloud",),
+        min_confidence="high",
+    )
+    assert valid_mask(qa, cfg_high).tolist() == [True, True, False]
+    cfg_medium = QAMaskConfig(
+        convention="landsat_c2_qa_pixel",
+        invalid_bits=(),
+        confidence_conditions=("cloud",),
+        min_confidence="medium",
+    )
+    assert valid_mask(qa, cfg_medium).tolist() == [True, False, False]
+
+
+def test_water_configurable():
+    qa = np.array([_bits(water=True)], dtype=np.uint16)
+    assert valid_mask(qa, default_config("landsat_c2_qa_pixel"))[0]
+    cfg = QAMaskConfig(convention="landsat_c2_qa_pixel", invalidate_water=True)
+    assert not valid_mask(qa, cfg)[0]
+
+
+def test_nodata_qa_is_invalid():
+    qa = np.array([np.nan, float(_bits(clear=True))], dtype=np.float64)
+    mask = valid_mask(qa, default_config("landsat_c2_qa_pixel"))
+    assert mask.tolist() == [False, True]
+    d = decode_qa_pixel(qa)
+    assert bool(d["nodata"][0]) and not bool(d["nodata"][1])
+
+
+# --------------------------------------------------------------------------- #
+# Categorical conventions — never Landsat bit rules
+# --------------------------------------------------------------------------- #
+
+def test_demo_categorical_convention():
+    qa = np.array([0, 1, 2, 3], dtype=np.uint8)
+    cfg = default_config("demo_categorical")
+    assert valid_mask(qa, cfg).tolist() == [True, False, False, False]
+
+
+def test_sentinel2_scl_convention():
+    # 4 vegetation, 5 soil, 6 water valid; 0 nodata, 3 shadow, 9 cloud-high invalid
+    qa = np.array([4, 5, 6, 0, 3, 9, 10, 11], dtype=np.uint8)
+    cfg = default_config("sentinel2_scl")
+    assert valid_mask(qa, cfg).tolist() == [
+        True, True, True, False, False, False, False, False,
+    ]
+
+
+def test_scl_value_never_decoded_as_landsat_bits():
+    # SCL class 9 (cloud high probability) as a Landsat bitmask would decode
+    # to bits 0+3 (fill+cloud). With the SCL convention the class table is
+    # used instead — the decoder functions must not be interchangeable.
+    qa = np.array([9], dtype=np.uint8)
+    mask_scl = valid_mask(qa, default_config("sentinel2_scl"))
+    assert not mask_scl[0]
+    # class 4 (vegetation) would be 'cloud_shadow' under Landsat bit rules
+    qa4 = np.array([4], dtype=np.uint8)
+    assert valid_mask(qa4, default_config("sentinel2_scl"))[0]
+    assert not valid_mask(qa4, default_config("landsat_c2_qa_pixel"))[0]
+
+
+def test_convention_none_treats_all_finite_valid():
+    qa = np.array([0.0, 1.0, np.nan])
+    mask = valid_mask(qa, default_config("none"))
+    assert mask.tolist() == [True, True, False]
+
+
+# --------------------------------------------------------------------------- #
+# Convention resolution + provenance summary
+# --------------------------------------------------------------------------- #
+
+def test_resolve_convention_precedence():
+    assert resolve_convention(explicit="sentinel2_scl", provider_default="demo_categorical") == "sentinel2_scl"
+    assert resolve_convention(dataset_metadata={"qa_convention": "landsat_c2_qa_pixel"}) == "landsat_c2_qa_pixel"
+    assert resolve_convention(provider_default="demo_categorical") == "demo_categorical"
+    # Declared band hints (metadata, not values)
+    assert resolve_convention(band_name="QA_PIXEL") == "landsat_c2_qa_pixel"
+    assert resolve_convention(band_unit="qa_bitmask") == "landsat_c2_qa_pixel"
+    # No hints at all -> none (never guessed from values)
+    assert resolve_convention(band_name="qa", band_unit="flag") == "none"
+    with pytest.raises(ValueError):
+        resolve_convention(explicit="magic")
+
+
+def test_resolve_convention_rejects_unknown():
+    assert set(QA_CONVENTIONS) == {
+        "landsat_c2_qa_pixel", "demo_categorical", "sentinel2_scl",
+        "hls_fmask", "none",
+    }
+
+
+def test_resolve_convention_gde_band_hints():
+    # GeoDataEngine band stems as declared evidence (never value-based).
+    assert resolve_convention(band_name="qa_pixel") == "landsat_c2_qa_pixel"
+    assert resolve_convention(band_name="scl") == "sentinel2_scl"
+    assert resolve_convention(band_name="fmask") == "hls_fmask"
+    assert resolve_convention(band_unit="fmask_hls") == "hls_fmask"
+    # qa60 is supplementary cloud-probability bits, not a validity mask.
+    assert resolve_convention(band_name="qa60") == "none"
+
+
+def test_hls_fmask_masking():
+    # HLS Fmask 4+: 0 valid, 1 invalid, 2 cloud, 3 cloud shadow, 4 snow,
+    # 5 water. Default invalidates 1-4; water stays valid unless requested.
+    qa = np.array([0, 1, 2, 3, 4, 5], dtype=np.int64)
+    cfg = default_config("hls_fmask")
+    assert cfg.invalid_classes == (1, 2, 3, 4)
+    assert valid_mask(qa, cfg).tolist() == [True, False, False, False, False, True]
+    cfg_water = QAMaskConfig(convention="hls_fmask", invalidate_water=True)
+    assert valid_mask(qa, cfg_water).tolist() == [True, False, False, False, False, False]
+
+
+def test_summarize_qa_record():
+    qa = np.array([
+        _bits(clear=True),
+        _bits(cloud=True, cloud_conf="high"),
+        _bits(cloud=True),
+        _bits(clear=True, water=True),
+    ], dtype=np.uint16)
+    cfg = default_config("landsat_c2_qa_pixel")
+    rec = summarize_qa(qa, cfg)
+    assert rec["convention"] == "landsat_c2_qa_pixel"
+    assert rec["config"]["min_confidence"] == "medium"
+    assert rec["n_pixels"] == 4
+    assert rec["valid_fraction"] == 0.5
+    assert rec["condition_fractions"]["cloud"] == 0.5
+    assert rec["condition_fractions"]["clear"] == 0.5
+    assert rec["condition_fractions"]["cloud_confidence"]["none"] == 0.75
+    assert rec["condition_fractions"]["cloud_confidence"]["high"] == 0.25
+
+
+def test_invalid_config_rejected():
+    with pytest.raises(ValueError):
+        QAMaskConfig(convention="nope")
+    with pytest.raises(ValueError):
+        QAMaskConfig(invalid_bits=("volcano",))
+    with pytest.raises(ValueError):
+        QAMaskConfig(min_confidence="extreme")

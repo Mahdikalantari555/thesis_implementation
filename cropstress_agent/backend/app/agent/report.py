@@ -24,6 +24,18 @@ DISCLAIMER = (
     "made without independent evidence."
 )
 
+DISCLAIMER_REAL = (
+    "**Real observation data.** Anomalies and scores are statistical deviations computed on "
+    "real satellite observations — they are not verified crop stress labels and no causal "
+    "attribution is made without independent evidence. Possible explanations below are "
+    "hypotheses only; scientific interpretation requires expert review."
+)
+
+
+def disclaimer_for(synthetic: bool) -> str:
+    """Report disclaimer matching the dataset's actual provenance."""
+    return DISCLAIMER if synthetic else DISCLAIMER_REAL
+
 
 class ReportGenerator:
     def __init__(self, memory, engine=None, llm=None):
@@ -175,22 +187,32 @@ class ReportGenerator:
                 "since a multi-date deviation is less likely to be an imaging artifact.",
             )
 
+        # Honest provenance: the synthetic flag comes from the persisted
+        # investigation record (which reflects the provider at run time) —
+        # never hardcoded.
+        synthetic = bool(inv.get("synthetic", True))
+        dataset_prov = inv.get("dataset") or {}
         report: Dict[str, Any] = {
             "id": investigation_id,
             "title": f"Investigation {investigation_id}",
             "generated_at": datetime.now(timezone.utc).isoformat() + "Z",
-            "synthetic": True,
-            "disclaimer": DISCLAIMER,
+            "synthetic": synthetic,
+            "disclaimer": disclaimer_for(synthetic),
             "request": inv.get("request"),
             "intent": inv.get("intent") or (plan or {}).get("intent"),
             "status": inv.get("status"),
             "planner": (plan or {}).get("planner"),
             "provider_used": inv.get("provider_used"),
             "dataset": {
-                "provider": statistics.get("dataset", {}).get("provider"),
-                "n_scenes": statistics.get("dataset", {}).get("n_scenes"),
+                "provider": dataset_prov.get("provider")
+                or statistics.get("dataset", {}).get("provider"),
+                "n_scenes": dataset_prov.get("scene_count")
+                or statistics.get("dataset", {}).get("n_scenes"),
                 "scenes_referenced": sorted(set(scenes_used)),
-                "synthetic": True,
+                "synthetic": synthetic,
+                "dataset_id": dataset_prov.get("dataset_id"),
+                "root": dataset_prov.get("root"),
+                "field_count": dataset_prov.get("field_count"),
             },
             "fields": sorted(fields_used),
             "dates": sorted(set(scenes_used)),
@@ -310,11 +332,14 @@ class ReportGenerator:
             types[r.get("anomaly_type", "?")] = types.get(r.get("anomaly_type", "?"), 0) + 1
         type_str = ", ".join(f"{v}× {k}" for k, v in sorted(types.items())) or "none"
         fields = ", ".join(report.get("fields") or []) or "scene-wide"
+        data_clause = (
+            "on synthetic demo data" if report.get("synthetic", True) else "on the recorded observation data"
+        )
         return (
             f"Surveyed {len(report.get('dates') or [])} acquisition(s) over {fields} and "
             f"identified {len(regions)} anomaly region(s) ({type_str}) using the local "
             f"unsupervised ensemble. Visual evidence panels were rendered for review; "
-            f"all findings are statistical deviations on synthetic demo data, not diagnosed causes."
+            f"all findings are statistical deviations {data_clause}, not diagnosed causes."
         )
 
     def _llm_narrative(self, report: Dict[str, Any]) -> Optional[str]:
@@ -327,6 +352,11 @@ class ReportGenerator:
             ],
             "uncertainty": (report.get("uncertainty") or [])[:5],
         }
+        data_sentence = (
+            "This is synthetic demo data."
+            if report.get("synthetic", True)
+            else "This is real observation data; findings are statistical deviations, not diagnosed causes."
+        )
         resp = self.llm.chat(
             [
                 {
@@ -334,7 +364,7 @@ class ReportGenerator:
                     "content": (
                         "You write a short, precise investigation narrative (max 120 words) for a "
                         "GeoAI report. Use ONLY the provided facts. Never invent scores, dates or "
-                        "causes. This is synthetic demo data."
+                        f"causes. {data_sentence}"
                     ),
                 },
                 {"role": "user", "content": json.dumps(slim)},

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS investigations (
     provider_used TEXT,
     duration_ms   INTEGER,
     synthetic     INTEGER NOT NULL DEFAULT 1,
+    dataset_json  TEXT,
     error         TEXT,
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
@@ -118,6 +119,11 @@ class GeoMemory:
         self._conn.execute("PRAGMA foreign_keys = ON")
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
+            # Additive migration for pre-existing databases (dataset
+            # provenance, openspec change scientific-validation-expert-review).
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(investigations)")}
+            if "dataset_json" not in cols:
+                self._conn.execute("ALTER TABLE investigations ADD COLUMN dataset_json TEXT")
         logger.info("GeoMemory ready at %s", self.db_path)
 
     # ------------------------------------------------------------------ #
@@ -125,14 +131,30 @@ class GeoMemory:
     # ------------------------------------------------------------------ #
 
     def create_investigation(
-        self, request: str, intent: Optional[str] = None, synthetic: bool = True
+        self,
+        request: str,
+        intent: Optional[str] = None,
+        synthetic: bool = True,
+        dataset: Optional[Dict[str, Any]] = None,
     ) -> str:
+        """Create an investigation record.
+
+        ``synthetic`` must reflect the actual data provider (honest
+        provenance); ``dataset`` stores the dataset provenance block
+        (provider, dataset id, root, scene/field counts) so an investigator
+        can later reconstruct which data an annotation or decision was based
+        on.
+        """
         inv_id = f"INV-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO investigations (id, request, intent, status, synthetic, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (inv_id, request, intent, "running", int(synthetic), _now(), _now()),
+                "INSERT INTO investigations (id, request, intent, status, synthetic, dataset_json, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    inv_id, request, intent, "running", int(bool(synthetic)),
+                    json.dumps(dataset, ensure_ascii=False, default=str) if dataset else None,
+                    _now(), _now(),
+                ),
             )
         return inv_id
 
@@ -197,7 +219,7 @@ class GeoMemory:
     @staticmethod
     def _row_to_inv(row: sqlite3.Row) -> Dict[str, Any]:
         d = dict(row)
-        for key in ("plan_json", "trace_json", "evidence_json", "report_json"):
+        for key in ("plan_json", "trace_json", "evidence_json", "report_json", "dataset_json"):
             if d.get(key):
                 try:
                     d[key.replace("_json", "")] = json.loads(d.pop(key))
