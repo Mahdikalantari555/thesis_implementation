@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-02
+goal: Make CropStress Agent scientifically reliable and expert-supervised —
+  bitwise Landsat QA decoding, calibrated reflectance/thermal, validated indices,
+  affine-correct pixel export with null labels, Open-Meteo weather, temporal
+  expert inspection, and an annotation database independent from detection output.

@@ -19,6 +19,7 @@
   let busy = false;
   let error = '';
   let tab: 'trace' | 'report' | 'evidence' = 'trace';
+  function setTab(id: string) { tab = id as typeof tab; }
   let tools: any[] = [];
 
   onMount(async () => {
@@ -151,7 +152,7 @@
         <button
           class="px-4 py-2 text-sm -mb-px border-b-2 transition-colors
             {tab === id ? 'border-accent text-accent' : 'border-transparent text-dim hover:text-txt'}"
-          on:click={() => (tab = id)}
+          on:click={() => setTab(id)}
         >
           {label}
         </button>

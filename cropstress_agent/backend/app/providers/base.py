@@ -87,10 +87,14 @@ class GeoDataProvider(ABC):
         date: str,
         band: str,
         window: Optional[Window] = None,
+        record: Optional[dict] = None,
     ) -> BandArray:
         """Read one band (optionally a pixel window) as normalized float64.
 
-        Scale/offset are applied and nodata pixels become NaN.
+        Scale/offset are applied exactly once (only to unscaled digital
+        numbers) and nodata pixels become NaN. When ``record`` is given it is
+        filled in-place with the calibration/provenance record of this read
+        (see :mod:`app.science.calibration`).
         """
 
     def read_stack(
@@ -134,6 +138,65 @@ class GeoDataProvider(ABC):
     @abstractmethod
     def validate_alignment(self, date: str) -> AlignmentReport:
         """Verify all bands of a scene share crs/transform/dimensions."""
+
+    # ------------------------------------------------------------------ #
+    # QA validity (sensor-aware; default: no QA band -> everything valid)
+    # ------------------------------------------------------------------ #
+    def qa_valid_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
+        """Boolean mask of scientifically valid observations for a scene.
+
+        Implementations decode the scene's QA band with the resolved
+        convention (bitwise for Landsat C2 QA_PIXEL, class-based for
+        categorical conventions). The default (no QA information) marks all
+        pixels valid.
+        """
+        scene = self.get_scene(date)
+        if window is not None:
+            shape = (int(window[2]), int(window[3]))
+        else:
+            shape = (scene.raster.height, scene.raster.width)
+        return np.ones(shape, dtype=bool)
+
+    def qa_metadata(self, date: str) -> Dict[str, object]:
+        """Resolved QA convention + mask configuration for a scene."""
+        return {"convention": "none", "config": None, "band": None}
+
+    def qa_summary(self, date: str, window: Optional[Window] = None) -> Dict[str, object]:
+        """QA decision record incl. valid fraction (reads the QA band)."""
+        return {**self.qa_metadata(date), "valid_fraction": None}
+
+    def qa_water_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
+        """Boolean mask of water observations (convention-aware; default False)."""
+        scene = self.get_scene(date)
+        if window is not None:
+            shape = (int(window[2]), int(window[3]))
+        else:
+            shape = (scene.raster.height, scene.raster.width)
+        return np.zeros(shape, dtype=bool)
+
+    # ------------------------------------------------------------------ #
+    # Pixel geometry (affine-correct, never bounds interpolation)
+    # ------------------------------------------------------------------ #
+    def pixel_from_lonlat(self, date: str, lon: float, lat: float) -> Optional[Tuple[int, int]]:
+        """Exact (row, col) of the pixel containing a lon/lat point.
+
+        Uses the inverse affine transform (with CRS reprojection when the
+        scene grid is projected). Returns None when outside the scene.
+        """
+        from ..science.spatial import lonlat_to_pixel, pixel_in_bounds
+
+        scene = self.get_scene(date)
+        row, col = lonlat_to_pixel(scene.raster.transform, scene.raster.crs, lon, lat)
+        if not pixel_in_bounds(row, col, scene.raster.height, scene.raster.width):
+            return None
+        return (row, col)
+
+    def pixel_lonlat(self, date: str, row: int, col: int) -> Tuple[float, float]:
+        """Lon/lat of a pixel center via the true affine transform."""
+        from ..science.spatial import pixel_to_lonlat
+
+        scene = self.get_scene(date)
+        return pixel_to_lonlat(scene.raster.transform, scene.raster.crs, row, col)
 
     # ------------------------------------------------------------------ #
     # Convenience

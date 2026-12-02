@@ -346,12 +346,15 @@ def build_registry(ctx: Any) -> ToolRegistry:
             field_id=a_field,
             regions=[region] if region else None,
             compare_date=a.compare_date,
+            # Honest provenance: the bundle's synthetic flag reflects the
+            # actual data provider, never a hardcoded default.
+            synthetic=bool(ctx.provider.provider_info().synthetic),
         )
         return {"bundle": meta}
 
     reg.register(ToolSpec(
         "generate_visual_evidence",
-        "Render synthetic-safe visual evidence (RGB, false colour, NDVI, anomaly overlay, before/after) and return a bundle id.",
+        "Render visual evidence (RGB, false colour, NDVI, anomaly overlay, before/after) labelled with the dataset's real synthetic/real provenance, and return a bundle id.",
         EvidenceInput, _evidence,
     ))
 

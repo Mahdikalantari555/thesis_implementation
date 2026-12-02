@@ -2,9 +2,11 @@
 
 Returns structured observations — patterns, differences, artifacts,
 supporting evidence, limitations, confidence — always labelled as
-*HYPOTHESES, not ground truth*. When no vision API is configured (or a
-call fails), a deterministic local heuristic inspects the rendered
-panels' pixel statistics instead, with ``source: local_heuristic``.
+*HYPOTHESES, not ground truth*. The data-provenance wording (synthetic vs
+real imagery) follows the evidence bundle's ``synthetic`` flag, which
+reflects the actual provider. When no vision API is configured (or a call
+fails), a deterministic local heuristic inspects the rendered panels' pixel
+statistics instead, with ``source: local_heuristic``.
 """
 
 from __future__ import annotations
@@ -24,8 +26,14 @@ logger = get_logger("vision")
 
 TIMEOUT = 60.0
 
-STRUCTURED_PROMPT = """\
-You are inspecting synthetic satellite field imagery for an anomaly investigation.
+_PROMPT_HEADER_SYNTHETIC = (
+    "You are inspecting SYNTHETIC demonstration satellite field imagery "
+    "(seeded simulator) for an anomaly investigation."
+)
+_PROMPT_HEADER_REAL = (
+    "You are inspecting REAL satellite field imagery for an anomaly investigation."
+)
+_PROMPT_BODY = """
 Return ONLY a JSON object with exactly these keys:
 {
   "patterns": [str, ...],          // visible spatial/spectral patterns
@@ -35,9 +43,23 @@ Return ONLY a JSON object with exactly these keys:
   "limitations": [str, ...],       // what cannot be concluded from the imagery
   "confidence": float              // 0..1 overall confidence in the observations
 }
-Rules: this is SYNTHETIC demo imagery. Describe only what is visible.
+Rules: describe only what is visible.
 Never state a cause (disease, water stress, salinity) — offer hypotheses only.
 """
+
+
+def structured_prompt(synthetic: bool) -> str:
+    """Vision prompt whose data-provenance sentence matches the real bundle.
+
+    The synthetic flag comes from the evidence bundle metadata (which
+    reflects the provider) — never hardcoded.
+    """
+    header = _PROMPT_HEADER_SYNTHETIC if synthetic else _PROMPT_HEADER_REAL
+    return header + _PROMPT_BODY
+
+
+# Kept for backwards compatibility with earlier imports (synthetic wording).
+STRUCTURED_PROMPT = structured_prompt(True)
 
 
 class VisionService:
@@ -97,7 +119,9 @@ class VisionService:
                         },
                     }
                 )
-        prompt = STRUCTURED_PROMPT + (f"\nQuestion: {question}" if question else "")
+        prompt = structured_prompt(bool(meta.get("synthetic", True))) + (
+            f"\nQuestion: {question}" if question else ""
+        )
         if provider == "gemini":
             parts: list = [{"text": prompt}]
             for img in images:
@@ -202,7 +226,11 @@ class VisionService:
         artifacts.append("Panel edges may include field/background boundaries — not imaging artifacts.")
         limitations.extend(
             [
-                "Synthetic demonstration imagery: patterns reflect the simulator, not real satellite physics.",
+                (
+                    "Synthetic demonstration imagery: patterns reflect the simulator, not real satellite physics."
+                    if meta.get("synthetic", True)
+                    else "Real satellite imagery: patterns reflect observations and processing, not diagnosed crop conditions."
+                ),
                 "Visual appearance alone cannot identify a cause (disease, water stress, salinity).",
                 "Local heuristic inspects pixel statistics only — no semantic scene understanding.",
             ]

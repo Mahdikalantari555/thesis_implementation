@@ -62,7 +62,78 @@ export const api = {
   tileUrl: (layer: string, date: string, z: number, x: number, y: number) =>
     `/api/tiles/${layer}/${date}/${z}/${x}/${y}.png`,
   evidenceFile: (bundle: string, file: string) => `/api/evidence/${bundle}/${file}`,
-  exportUrl: (id: string, fmt: 'json' | 'md') => `/api/investigations/${id}/export/${fmt}`
+  exportUrl: (id: string, fmt: 'json' | 'md') => `/api/investigations/${id}/export/${fmt}`,
+
+  // --- scientific inspection (expert workspace) ---
+  pixelHistory: (params: {
+    lon: number; lat: number; variables?: string; date_from?: string; date_to?: string;
+    include_weather?: boolean; include_detection?: boolean; weather_windows?: string;
+  }) => req<any>(`/api/inspect/pixel/history?${qs(params)}`),
+  fieldHistory: (params: {
+    field_id: string; variables?: string; date_from?: string; date_to?: string;
+    include_weather?: boolean; include_detection?: boolean; weather_windows?: string;
+  }) => req<any>(`/api/inspect/field/history?${qs(params)}`),
+  weatherAtDate: (params: {
+    date: string; lon?: number; lat?: number; field_id?: string; windows?: string;
+  }) => req<any>(`/api/weather/at-date?${qs(params)}`),
+
+  // --- annotations ---
+  annotationTaxonomy: () => req<any>('/api/annotations/taxonomy'),
+  annotations: (params: {
+    field_id?: string; label?: string; annotator?: string; status?: string;
+    entity_type?: string; date_from?: string; date_to?: string; limit?: number;
+  } = {}) => req<any>(`/api/annotations?${qs(params)}`),
+  annotation: (id: string, revisions = true) =>
+    req<any>(`/api/annotations/${id}?revisions=${revisions}`),
+  createAnnotation: (payload: Record<string, any>) =>
+    req<any>('/api/annotations', { method: 'POST', body: JSON.stringify(payload) }),
+  reviseAnnotation: (id: string, payload: Record<string, any>) =>
+    req<any>(`/api/annotations/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  reviewAnnotation: (id: string, payload: Record<string, any>) =>
+    req<any>(`/api/annotations/${id}/review`, { method: 'POST', body: JSON.stringify(payload) }),
+  annotationsCsvUrl: (params: Record<string, any> = {}) => `/api/annotations/export/csv?${qs(params)}`,
+  annotationsGeoJsonUrl: (params: Record<string, any> = {}) => `/api/annotations/export/geojson?${qs(params)}`,
+
+  // --- provenance / exports / validation ---
+  dataSources: () => req<any>('/api/data-sources'),
+  validation: () => req<any>('/api/validation'),
+  exportPixels: (params: {
+    date: string; field_id?: string; scope?: string; max_pixels?: number;
+    include_detection?: boolean; include_unannotated?: boolean; valid_only?: boolean;
+  }) => req<any>(`/api/export/pixels?${qs(params)}`)
+};
+
+function qs(params: Record<string, any>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+  }
+  return q.toString();
+}
+
+export const LABEL_COLORS: Record<string, string> = {
+  normal: '#35d0a5',
+  growth_anomaly: '#fbbf24',
+  possible_vegetation_stress: '#fb923c',
+  severe_growth_anomaly: '#fb7185',
+  uncertain: '#94a3b8',
+  not_assessable: '#64748b'
+};
+
+export const LABEL_TEXT: Record<string, string> = {
+  normal: 'Normal',
+  growth_anomaly: 'Growth anomaly',
+  possible_vegetation_stress: 'Possible vegetation stress',
+  severe_growth_anomaly: 'Severe growth anomaly',
+  uncertain: 'Uncertain',
+  not_assessable: 'Not assessable'
+};
+
+export const STATUS_COLORS: Record<string, string> = {
+  draft: '#94a3b8',
+  submitted: '#60a5fa',
+  reviewed: '#35d0a5',
+  revoked: '#fb7185'
 };
 
 export const TYPE_COLORS: Record<string, string> = {
