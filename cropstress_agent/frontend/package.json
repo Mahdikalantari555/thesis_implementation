@@ -7,7 +7,10 @@
     "dev": "vite dev --host 0.0.0.0 --port 5173",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 5173",
-    "check": "svelte-check --tsconfig ./tsconfig.json"
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test:i18n": "node --test tests/i18n.test.ts",
+    "test:prose": "node --test tests/no-hardcoded-prose.test.ts",
+    "test": "npm run test:i18n && npm run test:prose"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",

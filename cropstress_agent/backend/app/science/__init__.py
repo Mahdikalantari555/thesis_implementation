@@ -47,4 +47,5 @@ from .spatial import (  # noqa: F401
     pixel_centers_xy,
     pixel_to_lonlat,
     to_affine,
+    wgs84_bounds,
 )

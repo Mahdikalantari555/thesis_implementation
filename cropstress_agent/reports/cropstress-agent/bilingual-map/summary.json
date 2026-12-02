@@ -1,0 +1,246 @@
+{
+  "base_url": "http://127.0.0.1:5173",
+  "generated_at": "2026-12-02T11:51:27.257302+00:00",
+  "runs": {
+    "map-en": {
+      "errors": [],
+      "console_warnings": [
+        {
+          "type": "warning",
+          "text": "<Layout> was created with unknown prop 'params'",
+          "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+        },
+        {
+          "type": "warning",
+          "text": "<Page> was created with unknown prop 'params'",
+          "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+        },
+        {
+          "type": "warning",
+          "text": "[.WebGL-0x341c01102800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+          "url": "http://127.0.0.1:5173/map"
+        },
+        {
+          "type": "warning",
+          "text": "[.WebGL-0x341c01102800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+          "url": "http://127.0.0.1:5173/map"
+        },
+        {
+          "type": "warning",
+          "text": "[.WebGL-0x341c01102800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+          "url": "http://127.0.0.1:5173/map"
+        },
+        {
+          "type": "warning",
+          "text": "[.WebGL-0x341c01102800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)",
+          "url": "http://127.0.0.1:5173/map"
+        }
+      ],
+      "tile_requests": 34,
+      "http_status": {
+        "http://127.0.0.1:5173/api/scenes": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/684.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/684.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/684.png": 200
+      },
+      "scene": {
+        "date": "2025-04-12",
+        "crs": "EPSG:4326",
+        "bounds": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84_crs": "EPSG:4326"
+      },
+      "canvas": {
+        "width": 1120,
+        "height": 729
+      },
+      "attributions": true,
+      "html_lang": "en",
+      "html_dir": "ltr",
+      "stored_locale": null,
+      "title": "",
+      "nav_first": "◈ Overview",
+      "body_font": "Vazirmatn, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Noto Sans Arabic\", \"Noto Naskh Arabic\", sans-serif"
+    },
+    "locale-switch-state": {
+      "canvas_same_node": true,
+      "size_before": {
+        "w": 1120,
+        "h": 729
+      },
+      "size_after": {
+        "w": 1120,
+        "h": 729
+      },
+      "selects_before": [
+        "ndvi",
+        "2025-07-19"
+      ],
+      "selects_after": [
+        "ndvi",
+        "2025-07-19"
+      ],
+      "new_tile_requests": []
+    },
+    "map-fa": {
+      "errors": [],
+      "console_warnings": [
+        {
+          "type": "warning",
+          "text": "<Layout> was created with unknown prop 'params'",
+          "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+        },
+        {
+          "type": "warning",
+          "text": "<Page> was created with unknown prop 'params'",
+          "url": "http://127.0.0.1:5173/node_modules/@sveltejs/kit/src/runtime/client/client.js?v=c684ccb0"
+        }
+      ],
+      "tile_requests": 34,
+      "http_status": {
+        "http://127.0.0.1:5173/api/scenes": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2144/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2145/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1371.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1372.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2143/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1370.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2146/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1373.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/12/2142/1369.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/685.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/686.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1072/684.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1071/684.png": 200,
+        "http://127.0.0.1:5173/api/tiles/ndvi/2025-07-19/11/1073/684.png": 200
+      },
+      "scene": {
+        "date": "2025-04-12",
+        "crs": "EPSG:4326",
+        "bounds": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84_crs": "EPSG:4326"
+      },
+      "canvas": {
+        "width": 1120,
+        "height": 729
+      },
+      "attributions": true,
+      "html_lang": "fa",
+      "html_dir": "rtl",
+      "stored_locale": "fa",
+      "title": "",
+      "nav_first": "◈ نمای کلی",
+      "body_font": "Vazirmatn, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Noto Sans Arabic\", \"Noto Naskh Arabic\", sans-serif"
+    },
+    "map-fa-narrow": {
+      "scrollWidth": 430,
+      "innerWidth": 430,
+      "mapWidth": 430
+    },
+    "expert-fa": {
+      "errors": [],
+      "scene": {
+        "date": "2025-04-12",
+        "crs": "EPSG:4326",
+        "bounds": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84": [
+          8.34,
+          50.87,
+          8.68,
+          51.08396893295694
+        ],
+        "bounds_wgs84_crs": "EPSG:4326"
+      },
+      "canvas": {
+        "width": 662,
+        "height": 729
+      },
+      "attributions": true,
+      "html_lang": "fa",
+      "html_dir": "rtl",
+      "stored_locale": "fa",
+      "title": "",
+      "nav_first": "◈ نمای کلی",
+      "body_font": "Vazirmatn, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Noto Sans Arabic\", \"Noto Naskh Arabic\", sans-serif"
+    }
+  },
+  "failures": [],
+  "ok": true
+}

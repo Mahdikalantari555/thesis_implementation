@@ -26,8 +26,34 @@ import numpy as np
 
 from ..config import ConfigError, Settings, load_settings
 from ..logging_conf import get_logger, setup_logging
-from ..science.spatial import pixel_center_xy, pixel_centers_xy, xy_to_lonlat
-from pyproj import Transformer
+from ..science.spatial import (
+    WGS84,
+    pixel_center_xy,
+    pixel_centers_xy,
+    wgs84_bounds,
+    xy_to_lonlat,
+)
+
+
+def _scene_metadata_payload(scene) -> Dict[str, Any]:
+    """Scene metadata with an explicit WGS84 extent for map clients.
+
+    ``raster.bounds``/``raster.crs`` stay exactly as discovered. The additive
+    ``raster.bounds_wgs84`` (+ ``bounds_wgs84_crs``) is the same extent
+    transformed to EPSG:4326, or ``None`` with a machine-readable
+    ``bounds_wgs84_error`` — projected metres are never relabelled as
+    longitude/latitude.
+    """
+    payload = scene.to_dict()
+    raster = payload.get("raster")
+    if isinstance(raster, dict):
+        wgs84, reason = wgs84_bounds(raster.get("bounds"), raster.get("crs"))
+        raster["bounds_wgs84"] = list(wgs84) if wgs84 is not None else None
+        raster["bounds_wgs84_crs"] = WGS84
+        if reason is not None:
+            raster["bounds_wgs84_error"] = reason
+    return payload
+
 
 logger = get_logger("api")
 
@@ -260,6 +286,16 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             inv_stats = memory().stats()
             tracks = engine().tracklets()
 
+            # scene summaries expose the same additive WGS84 extent as
+            # /api/scenes so dashboard clients never have to reproject.
+            scene_summaries = [
+                {
+                    "date": s.date,
+                    "raster": _scene_metadata_payload(s).get("raster"),
+                }
+                for s in scenes
+            ]
+
             # quality flags
             quality = []
             for s in scenes:
@@ -280,6 +316,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 "provider": provider().provider_info().to_dict(),
                 "scenes": len(scenes),
                 "scene_dates": [s.date for s in scenes],
+                "scene_summaries": scene_summaries,
                 "fields": len(fields),
                 "total_area_ha": round(sum(f.area_ha for f in fields), 1),
                 "anomaly_regions": summary.get("total_regions", 0),
@@ -312,7 +349,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
     def scenes() -> Dict[str, Any]:
         out = []
         for s in provider().list_scenes():
-            d = s.to_dict()
+            d = _scene_metadata_payload(s)
             d["n_bands"] = len(s.bands)
             out.append(d)
         return {"scenes": out, "count": len(out), "synthetic": _is_synth()}
@@ -322,7 +359,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         from ..providers.base import ProviderError
 
         try:
-            return provider().get_scene(date).to_dict()
+            return _scene_metadata_payload(provider().get_scene(date))
         except (ProviderError, KeyError) as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -2002,13 +2039,13 @@ def _render_tile(services, layer: str, date: str, z: int, x: int, y: int) -> byt
     west, south, east, north = scene.raster.bounds          # scene CRS (e.g. UTM)
     src_crs = scene.raster.crs or "EPSG:4326"
 
-    # Reproject scene bounds to WGS84 lon/lat so Web Mercator tile math is correct.
-    try:
-        t = Transformer.from_crs(src_crs, "EPSG:4326", always_xy=True)
-        lon_w, lat_s = t.transform(west, south)
-        lon_e, lat_n = t.transform(east, north)
-    except Exception:  # fall back: assume already lon/lat
-        lon_w, lat_s, lon_e, lat_n = west, south, east, north
+    # Reproject scene bounds to WGS84 lon/lat so Web Mercator tile math is
+    # correct. This uses the same helper as the scene metadata payload: if the
+    # CRS cannot be read we must not silently treat metres as degrees.
+    wgs84, reason = wgs84_bounds((west, south, east, north), src_crs)
+    if wgs84 is None:
+        raise ValueError(f"cannot place scene {date} in WGS84 tile space: {reason}")
+    lon_w, lat_s, lon_e, lat_n = wgs84
 
     # tile bounds in lon/lat
     lon0, lat0 = _tile_to_lonlat(x, y, z)          # NW corner
@@ -2044,7 +2081,9 @@ def _render_tile(services, layer: str, date: str, z: int, x: int, y: int) -> byt
     crop = img.crop((ix0, iy0, ix1, iy1))
     tx = int(round(ix0 / sx - vx0))
     ty = int(round(iy0 / sy - vy0))
-    tile = Image.new("RGB", (256, 256), (7, 11, 16))
+    # Transparent canvas so partial edge tiles never paint an opaque frame
+    # outside the scene that would hide the basemap.
+    tile = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     tile.paste(crop, (tx, ty))
     buf = io.BytesIO()
     tile.save(buf, format="PNG", optimize=True)
@@ -2071,8 +2110,13 @@ def _scene_layer_png(services, layer: str, date: str) -> bytes:
 
 
 def _blank_tile() -> bytes:
+    """Fully transparent 256x256 PNG for every request outside a scene extent.
+
+    A transparent tile (not a dark opaque square) is what lets the basemap show
+    through where the scene does not reach; MapLibre treats it as "no data".
+    """
     buf = io.BytesIO()
-    Image.new("RGB", (256, 256), (7, 11, 16)).save(buf, format="PNG")
+    Image.new("RGBA", (256, 256), (0, 0, 0, 0)).save(buf, format="PNG")
     return buf.getvalue()
 
 

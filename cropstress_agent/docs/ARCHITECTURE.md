@@ -220,3 +220,56 @@ footer disclaimer render from the **actual provider** (`synthetic demo data` vs
 
 In production the FastAPI app serves `frontend/build/` (SPA fallback);
 in development `npm run dev` proxies `/api` → `:8000`.
+
+### Scene extents (WGS84) and map framing
+
+Every scene's metadata carries two representations of the same raster extent:
+
+| field | meaning |
+| --- | --- |
+| `raster.bounds` | source-CRS `[west, south, east, north]`, unchanged (e.g. UTM metres) |
+| `raster.crs` | source CRS string, unchanged (`EPSG:32639`, …) |
+| `raster.bounds_wgs84` | the same extent as `[west, south, east, north]` in EPSG:4326, or `null` |
+| `raster.bounds_wgs84_crs` | always `EPSG:4326` |
+| `raster.bounds_wgs84_error` | machine-readable reason when the extent is `null` |
+
+`app/science/spatial.py::wgs84_bounds()` transforms **all four** raster corners with
+`pyproj.Transformer.from_crs(..., always_xy=True)` and folds them into an axis-aligned
+min/max. This is an *extent*, not a reprojected raster. When the CRS is missing,
+unparseable, or the result leaves lon/lat limits, the function returns
+`(None, reason)` — callers never fall back to "assume already lon/lat". Geographic
+scenes return their bounds unchanged. The extent is exposed by `/api/scenes`,
+`/api/scenes/{date}`, and per-scene summaries in `/api/overview.scene_summaries`.
+
+The frontend obeys one rule: **MapLibre only ever receives WGS84.** `MapView.svelte`
+takes `sceneBounds` (validated lon/lat) and uses it for both `fitBounds` and the raster
+source `bounds`; projected metres are shown as provenance text only. With no valid
+scene extent it falls back to the fields' footprint, then anomalies, then a neutral
+world view, and states that scene bounds are absent. The camera is derived from the
+data extent — there is no fixed default centre. Tiles fully outside a scene return a
+fully transparent PNG (never an opaque frame), so the basemap shows through and a
+basemap outage cannot hide the data overlay.
+
+### Bilingual interface (EN / FA)
+
+- `frontend/src/lib/i18n/en.ts` defines the key set; `fa.ts` is typed as
+  `Messages`, so a missing/extra Persian key is a `svelte-check` error.
+- `frontend/src/lib/i18n/index.ts` exposes the `locale` store, `$t(key, vars)`
+  (markup, reactive), `msg()` (event handlers), `hydrateLocale()` and
+  `LOCALE_STORAGE_KEY = 'cropstress.locale'`.
+- `+layout.svelte` sets `<html lang dir>` reactively; `app.html` applies the stored
+  locale in a pre-paint script so a returning Persian reader never sees an LTR flash.
+  `app.html` itself stays English-safe for first paint.
+- Layout mirrors with Tailwind logical utilities (`ps/pe/ms/me`, `start/end`,
+  `text-start/end`); the MapLibre canvas stays LTR by design, with localized control
+  strings. Vazirmatn is served from `static/fonts/vazirmatn/` (SIL OFL) — no online
+  font dependency.
+- Numeric API values are interpolated verbatim; expert/LLM prose and backend
+  exception text are shown verbatim, never machine-translated. Provenance and
+  uncertainty wording is authored in both dictionaries and asserted by tests.
+
+Checks: `npm run test:i18n` (key parity, empty values, placeholders, Persian
+orthography, provenance wording) and `npm run test:prose` (no hardcoded prose in
+route markup). Browser evidence (screenshots + console/page-error JSON for `en`
+and `fa`) is produced by `scripts/browser_map_evidence.py` and written to
+`reports/cropstress-agent/bilingual-map/`.

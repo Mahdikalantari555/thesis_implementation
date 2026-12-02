@@ -93,7 +93,12 @@ $PY -X utf8 -c "import fastapi,uvicorn,rasterio,numpy,scipy,sklearn,shapely,geop
   || fail "backend dependencies are missing from the geo environment."
 
 # Provider configuration comes from the checked-in .env unless overridden.
-env_value() { sed -n "s/^[[:space:]]*$1=//p" "$ROOT/.env" 2>/dev/null | tail -1; }
+# Read one key from the optional .env; a missing file is normal on a fresh
+# checkout (the demo works with zero configuration), so never fail here.
+env_value() {
+  [ -f "$ROOT/.env" ] || return 0
+  sed -n "s/^[[:space:]]*$1=//p" "$ROOT/.env" 2>/dev/null | tail -1 || true
+}
 PROVIDER="${DATA_PROVIDER:-$(env_value DATA_PROVIDER)}"
 PROVIDER="${PROVIDER:-mock}"
 ARCHIVE="$(env_value GEO_DATA_ENGINE_ROOT)"

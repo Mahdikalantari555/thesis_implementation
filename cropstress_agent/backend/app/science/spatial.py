@@ -126,3 +126,52 @@ def lonlat_to_pixel(
 
 def pixel_in_bounds(row: int, col: int, height: int, width: int) -> bool:
     return 0 <= row < height and 0 <= col < width
+
+
+# --------------------------------------------------------------------------- #
+# scene extent
+# --------------------------------------------------------------------------- #
+
+def wgs84_bounds(
+    bounds: Sequence[float],
+    crs: Optional[str],
+) -> Tuple[Optional[Tuple[float, float, float, float]], Optional[str]]:
+    """WGS84 ``(west, south, east, north)`` extent of a scene raster.
+
+    All four corners of the source extent are transformed with
+    ``pyproj.Transformer.from_crs(..., always_xy=True)`` and the
+    axis-aligned min/max is returned. This is an *extent*, not a reprojected
+    raster. The source CRS is never guessed: missing CRS or a failed
+    reprojection returns ``(None, reason)`` so callers cannot silently treat
+    projected metres as longitude/latitude.
+
+    Already-geographic scenes return their source bounds unchanged.
+    """
+    if crs is None or not str(crs).strip():
+        return None, "missing_crs"
+    try:
+        west, south, east, north = (float(v) for v in bounds)
+    except (TypeError, ValueError):
+        return None, "invalid_bounds"
+    if not all(np.isfinite(v) for v in (west, south, east, north)):
+        return None, "invalid_bounds"
+    if crs_is_lonlat(crs):
+        return (west, south, east, north), None
+    try:
+        transformer = _transformer(str(crs))
+        xs = [west, west, east, east]
+        ys = [south, north, south, north]
+        lons, lats = transformer.transform(xs, ys)
+        lons = np.asarray(lons, dtype=np.float64)
+        lats = np.asarray(lats, dtype=np.float64)
+    except Exception as exc:  # noqa: BLE001 - pyproj raises many types
+        return None, f"reprojection_failed: {exc}"
+    if not (np.all(np.isfinite(lons)) and np.all(np.isfinite(lats))):
+        return None, "reprojection_failed: non-finite coordinates"
+    w, e = float(np.min(lons)), float(np.max(lons))
+    s, n = float(np.min(lats)), float(np.max(lats))
+    if not (-180.0 <= w <= 180.0 and -180.0 <= e <= 180.0):
+        return None, "longitude_out_of_range"
+    if not (-90.0 <= s <= 90.0 and -90.0 <= n <= 90.0):
+        return None, "latitude_out_of_range"
+    return (w, s, e, n), None

@@ -120,6 +120,9 @@ export const LABEL_COLORS: Record<string, string> = {
   not_assessable: '#64748b'
 };
 
+// English fallback labels. Routes with a locale store must prefer
+// `labelText(key)` / `typeText(key)` / `statusText(key)` from lib/i18n so the
+// UI can mirror them in Persian.
 export const LABEL_TEXT: Record<string, string> = {
   normal: 'Normal',
   growth_anomaly: 'Growth anomaly',
@@ -155,4 +158,20 @@ export const TYPE_LABELS: Record<string, string> = {
 export function fmt(n: any, d = 2): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—';
   return typeof n === 'number' ? n.toFixed(d) : String(n);
+}
+
+
+/** Locale-aware anomaly type label (`types.*` key), English fallback. */
+export function typeKey(type: string): string {
+  return `types.${type}`;
+}
+
+/** Locale-aware annotation label key (`labels.*`), English fallback. */
+export function labelKey(label: string): string {
+  return `labels.${label}`;
+}
+
+/** Locale-aware annotation status key (`statuses.*`). */
+export function statusKey(status: string): string {
+  return `statuses.${status}`;
 }

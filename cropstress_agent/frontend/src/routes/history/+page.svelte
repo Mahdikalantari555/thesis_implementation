@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, TYPE_COLORS, TYPE_LABELS, fmt } from '$lib/api';
+  import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
+  import { t, msg, dynamicKey } from '$lib/i18n';
 
   let items: any[] = [];
   let selected: any = null;
@@ -28,7 +29,7 @@
   }
 
   async function remove(id: string) {
-    if (!confirm(`Delete ${id}?`)) return;
+    if (!confirm(msg('history.deleteConfirm', { id }))) return;
     try {
       await api.deleteInvestigation(id);
       if (selected?.id === id) selected = null;
@@ -40,23 +41,23 @@
 <div class="p-4 md:p-6 max-w-[1500px] mx-auto space-y-4">
   <div class="flex items-end justify-between flex-wrap gap-3">
     <div>
-      <h1 class="text-xl font-semibold tracking-tight">Investigation History</h1>
-      <p class="text-sm text-dim mt-1">Runs persist in SQLite across restarts · export JSON / Markdown.</p>
+      <h1 class="text-xl font-semibold tracking-tight">{$t('history.title')}</h1>
+      <p class="text-sm text-dim mt-1">{$t('history.subtitle')}</p>
     </div>
-    <div class="text-xs font-mono text-dim">{items.length} investigations</div>
+    <div class="text-xs font-mono text-dim">{$t('history.count', { count: items.length })}</div>
   </div>
 
   <div class="grid lg:grid-cols-[340px_1fr] gap-4 items-start">
     <!-- list -->
     <div class="panel divide-y divide-border max-h-[70vh] overflow-y-auto">
       {#if loading}
-        <div class="p-4 text-sm text-dim animate-pulse">Loading…</div>
+        <div class="p-4 text-sm text-dim animate-pulse">{$t('history.loading')}</div>
       {:else if error}
         <div class="p-4 text-sm text-danger">{error}</div>
       {:else}
         {#each items as inv}
           <button
-            class="w-full text-left p-3 hover:bg-panel2 transition-colors {selected?.id === inv.id ? 'bg-accent/8 border-l-2 border-accent' : 'border-l-2 border-transparent'}"
+            class="w-full text-start p-3 hover:bg-panel2 transition-colors {selected?.id === inv.id ? 'bg-accent/8 border-s-2 border-accent' : 'border-s-2 border-transparent'}"
             on:click={() => open(inv.id)}
           >
             <div class="flex items-center justify-between gap-2">
@@ -66,11 +67,11 @@
             <div class="text-xs text-txt/85 mt-1 line-clamp-2">{inv.request}</div>
             <div class="text-[11px] text-dim mt-1 flex justify-between font-mono">
               <span>{inv.intent || '—'}</span>
-              <span>{inv.n_regions} regions · {inv.duration_ms} ms</span>
+              <span>{$t('history.regionsCount', { count: inv.n_regions, duration: inv.duration_ms })}</span>
             </div>
           </button>
         {:else}
-          <div class="p-4 text-sm text-dim">No investigations yet.</div>
+          <div class="p-4 text-sm text-dim">{$t('history.empty')}</div>
         {/each}
       {/if}
     </div>
@@ -86,21 +87,21 @@
               <p class="text-sm text-txt/90 mt-1">{selected.request}</p>
               <div class="text-[11px] text-dim font-mono mt-1">
                 {selected.created_at} · {selected.intent} · {selected.provider_used} · {selected.duration_ms} ms ·
-                status <span class="{selected.status === 'completed' ? 'text-accent' : 'text-danger'}">{selected.status}</span>
+                {$t('history.status', { status: selected.status })}
               </div>
             </div>
             <div class="flex gap-2">
               <a class="btn-ghost !text-xs" href={api.exportUrl(selected.id, 'json')} target="_blank">⤓ JSON</a>
               <a class="btn-ghost !text-xs" href={api.exportUrl(selected.id, 'md')} target="_blank">⤓ MD</a>
-              <button class="btn-ghost !text-xs !text-danger !border-danger/40" on:click={() => remove(selected.id)}>delete</button>
+              <button class="btn-ghost !text-xs !text-danger !border-danger/40" on:click={() => remove(selected.id)}>{$t('history.delete')}</button>
             </div>
           </div>
           <div class="flex gap-1 mt-3 border-b border-border -mb-3">
-            {#each [['overview', 'Overview'], ['trace', 'Trace'], ['report', 'Report']] as [id, label]}
+            {#each [['overview', 'history.overview'], ['trace', 'history.trace'], ['report', 'history.report']] as [id, label]}
               <button
                 class="px-3 py-1.5 text-xs -mb-px border-b-2 {tab === id ? 'border-accent text-accent' : 'border-transparent text-dim hover:text-txt'}"
                 on:click={() => setTab(id)}
-              >{label}</button>
+              >{$t(dynamicKey(label))}</button>
             {/each}
           </div>
         </div>
@@ -108,32 +109,35 @@
         {#if tab === 'overview'}
           <div class="grid md:grid-cols-3 gap-3">
             <div class="panel p-4">
-              <div class="label">Plan</div>
+              <div class="label">{$t('history.plan')}</div>
               <div class="text-sm">{selected.plan?.summary || '—'}</div>
-              <div class="text-[11px] text-dim mt-1 font-mono">planner: {selected.plan?.planner || '—'}</div>
+              <div class="text-[11px] text-dim mt-1 font-mono">{$t('history.planner', { name: selected.plan?.planner || '—' })}</div>
             </div>
             <div class="panel p-4">
-              <div class="label">Evidence evaluation</div>
+              <div class="label">{$t('history.evidenceEvaluation')}</div>
               <div class="text-sm">{selected.evidence?.verdict || '—'}</div>
-              <div class="text-[11px] text-dim mt-1">confidence {fmt(selected.evidence?.confidence, 2)}</div>
+              <div class="text-[11px] text-dim mt-1">{$t('history.confidence', { value: fmt(selected.evidence?.confidence, 2) })}</div>
             </div>
             <div class="panel p-4">
-              <div class="label">Regions</div>
+              <div class="label">{$t('history.regions')}</div>
               <div class="text-2xl font-mono text-warn">{(report.regions || []).length}</div>
               <div class="text-[11px] text-dim">{(report.fields || []).join(', ') || '—'}</div>
             </div>
           </div>
           {#if (report.regions || []).length}
             <div class="panel p-4">
-              <div class="label mb-2">Region table</div>
+              <div class="label mb-2">{$t('history.regionTable')}</div>
               <table class="w-full text-xs font-mono">
-                <thead class="text-dim text-left"><tr class="border-b border-border"><th class="py-1">ID</th><th>Date</th><th>Field</th><th>Type</th><th class="text-right">Score</th><th class="text-right">Conf</th></tr></thead>
+                <thead class="text-dim text-start"><tr class="border-b border-border">
+                  <th class="py-1">{$t('history.id')}</th><th>{$t('history.date')}</th><th>{$t('history.field')}</th>
+                  <th>{$t('history.type')}</th><th class="text-end">{$t('history.score')}</th><th class="text-end">{$t('history.conf')}</th>
+                </tr></thead>
                 <tbody>
                   {#each report.regions as r}
                     <tr class="border-b border-border/50">
                       <td class="py-1.5">{r.id}</td><td>{r.date}</td><td>{r.field_id || '—'}</td>
-                      <td style="color:{TYPE_COLORS[r.anomaly_type]}">{TYPE_LABELS[r.anomaly_type]}</td>
-                      <td class="text-right">{fmt(r.score, 3)}</td><td class="text-right">{fmt(r.confidence, 2)}</td>
+                      <td style="color:{TYPE_COLORS[r.anomaly_type]}">{$t(dynamicKey(typeKey(r.anomaly_type)))}</td>
+                      <td class="text-end">{fmt(r.score, 3)}</td><td class="text-end">{fmt(r.confidence, 2)}</td>
                     </tr>
                   {/each}
                 </tbody>
@@ -142,7 +146,7 @@
           {/if}
           {#if (report.visual_evidence || []).length}
             <div class="panel p-4">
-              <div class="label mb-2">Evidence bundles</div>
+              <div class="label mb-2">{$t('history.evidenceBundles')}</div>
               <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                 {#each report.visual_evidence as b}
                   {#each (b.panels || []).slice(0, 4) as p}
@@ -161,7 +165,7 @@
                 <div class="flex-1">
                   {#if step.kind === 'tool'}
                     <span class="font-mono {step.ok ? 'text-accent' : 'text-danger'}">[{step.step}] {step.tool}</span>
-                    <span class="text-dim ml-2">{step.duration_ms} ms</span>
+                    <span class="text-dim ms-2">{step.duration_ms} ms</span>
                     <div class="mt-1 text-txt/85">{step.reasoning_summary}</div>
                     {#if !step.ok}<div class="text-danger mt-0.5 font-mono">{step.error}</div>{/if}
                   {:else}
@@ -176,11 +180,11 @@
           {#if selected.report_md}
             <div class="panel p-5 text-sm leading-relaxed whitespace-pre-wrap overflow-x-auto max-h-[70vh] overflow-y-auto font-mono text-[12px]">{selected.report_md}</div>
           {:else}
-            <div class="panel p-5 text-sm text-dim">No report stored.</div>
+            <div class="panel p-5 text-sm text-dim">{$t('history.noReport')}</div>
           {/if}
         {/if}
       {:else}
-        <div class="panel p-8 text-sm text-dim">Select an investigation from the list.</div>
+        <div class="panel p-8 text-sm text-dim">{$t('history.selectInvestigation')}</div>
       {/if}
     </div>
   </div>
