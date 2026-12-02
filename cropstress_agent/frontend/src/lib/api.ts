@@ -1,0 +1,87 @@
+// Typed API client for the CropStress Agent backend.
+// All calls are same-origin (vite proxy → 127.0.0.1:8000).
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    ...init
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+    } catch { /* keep statusText */ }
+    throw new Error(`${res.status}: ${detail}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => req<any>('/api/health'),
+  overview: () => req<any>('/api/overview'),
+  fields: () => req<{ fields: any[]; count: number }>('/api/fields'),
+  scenes: () => req<{ scenes: any[]; count: number }>('/api/scenes'),
+  anomalies: (params: { date?: string; field_id?: string; min_confidence?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.date) q.set('date', params.date);
+    if (params.field_id) q.set('field_id', params.field_id);
+    if (params.min_confidence) q.set('min_confidence', String(params.min_confidence));
+    return req<{ anomalies: any[]; count: number; engine: any }>(`/api/anomalies?${q}`);
+  },
+  tracks: () => req<{ tracks: any[]; count: number }>('/api/anomaly-tracks'),
+  inspect: (date: string, lon: number, lat: number) =>
+    req<any>(`/api/inspect?date=${date}&lon=${lon}&lat=${lat}`),
+  detectionRun: (date?: string) =>
+    req<any>('/api/detection/run', { method: 'POST', body: JSON.stringify(date ? { date } : {}) }),
+  investigate: (request: string, background = true) =>
+    req<any>(`/api/agent/investigate?background=${background}`, {
+      method: 'POST',
+      body: JSON.stringify({ request })
+    }),
+  job: (id: string) => req<any>(`/api/agent/jobs/${id}`),
+  jobs: () => req<{ jobs: any[] }>('/api/agent/jobs'),
+  tools: () => req<{ tools: any[] }>('/api/agent/tools'),
+  investigations: (limit = 50) => req<{ investigations: any[]; count: number }>(`/api/investigations?limit=${limit}`),
+  investigation: (id: string) => req<any>(`/api/investigations/${id}`),
+  deleteInvestigation: (id: string) => req<any>(`/api/investigations/${id}`, { method: 'DELETE' }),
+  memory: (params: { field_id?: string; anomaly_type?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.field_id) q.set('field_id', params.field_id);
+    if (params.anomaly_type) q.set('anomaly_type', params.anomaly_type);
+    if (params.limit) q.set('limit', String(params.limit));
+    return req<{ records: any[]; count: number }>(`/api/memory?${q}`);
+  },
+  feedback: (record_id: number, feedback: string) =>
+    req<any>('/api/memory/feedback', { method: 'POST', body: JSON.stringify({ record_id, feedback }) }),
+  settings: () => req<any>('/api/settings'),
+  saveSettings: (values: Record<string, any>) =>
+    req<any>('/api/settings', { method: 'PUT', body: JSON.stringify({ values }) }),
+  testLlm: () => req<any>('/api/settings/test-llm', { method: 'POST' }),
+  evidenceMeta: (id: string) => req<any>(`/api/evidence/${id}`),
+  tileUrl: (layer: string, date: string, z: number, x: number, y: number) =>
+    `/api/tiles/${layer}/${date}/${z}/${x}/${y}.png`,
+  evidenceFile: (bundle: string, file: string) => `/api/evidence/${bundle}/${file}`,
+  exportUrl: (id: string, fmt: 'json' | 'md') => `/api/investigations/${id}/export/${fmt}`
+};
+
+export const TYPE_COLORS: Record<string, string> = {
+  spectral_anomaly: '#fbbf24',
+  temporal_growth_anomaly: '#f472b6',
+  spatial_anomaly: '#a78bfa',
+  persistent_anomaly: '#fb7185',
+  uncertain_observation: '#94a3b8'
+};
+
+export const TYPE_LABELS: Record<string, string> = {
+  spectral_anomaly: 'Spectral',
+  temporal_growth_anomaly: 'Temporal growth',
+  spatial_anomaly: 'Spatial',
+  persistent_anomaly: 'Persistent',
+  uncertain_observation: 'Uncertain'
+};
+
+export function fmt(n: any, d = 2): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return '—';
+  return typeof n === 'number' ? n.toFixed(d) : String(n);
+}
