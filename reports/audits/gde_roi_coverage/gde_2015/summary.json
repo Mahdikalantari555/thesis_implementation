@@ -1,0 +1,45 @@
+{
+  "data_source": "gde",
+  "root": "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes",
+  "roi": {
+    "path": "/home/mahdi/RS/Thesis/Data/RoI/Extent.geojson",
+    "sha256": "660eb13e58e2c06fdad0ff24464e33f3c2f199e748c99a0efd8b3a8cd7f420ff",
+    "crs": "EPSG:4326",
+    "bounds_wgs84": [
+      48.205081435646434,
+      30.963018488818747,
+      48.356709068653544,
+      31.093670219304244
+    ],
+    "geom_type": "Polygon"
+  },
+  "manifest_sha256": "61d5bb03e612dd5ead23a7c6334e72e11b8d473efd5a0ed56055e3677801b4ad",
+  "git_sha": "610acc7",
+  "script_sha256": "198671dc6bd2dcc9e986780b8158df15802069bac0025dc98f288b9485160ba1",
+  "date_range": {
+    "start": "2015-01-01",
+    "end": null,
+    "scenes": "gde"
+  },
+  "qa_rule": "Landsat C2 QA_PIXEL bits 0-5 all clear (fill=0, dilated_cloud=0, cirrus=0, cloud=0, cloud_shadow=0, snow=0); water bit 7 remains valid; NaN/invalid QA counted as invalid; confidence bits 8-13 diagnostic only",
+  "n_scenes_discovered": 5,
+  "n_scenes_in_range": 0,
+  "n_intersecting_roi": 0,
+  "n_with_clear_pixels": 0,
+  "n_unmaskable": 0,
+  "total_roi_pixels": 0,
+  "total_clear_pixels": 0,
+  "overall_clear_fraction": null,
+  "clear_fraction_by_year": {},
+  "absence_reason": "no_scene_in_date_range",
+  "weather": null,
+  "wall_time_s": 0.043,
+  "generated_at": "2026-12-02T13:41:27.070276+00:00",
+  "outputs": {
+    "progress": "reports/audits/gde_roi_coverage/gde_2015/progress.jsonl",
+    "per_scene_csv": "reports/audits/gde_roi_coverage/gde_2015/per_scene.csv",
+    "summary_json": "reports/audits/gde_roi_coverage/gde_2015/summary.json",
+    "report_md": "reports/audits/gde_roi_coverage/gde_2015/report.md",
+    "dry_run_plan": "reports/audits/gde_roi_coverage/gde_2015/dry_run_plan.json"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "mode": "dry_run",
+  "data_source": "gde",
+  "root": "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes",
+  "roi": {
+    "path": "/home/mahdi/RS/Thesis/Data/RoI/Extent.geojson",
+    "sha256": "660eb13e58e2c06fdad0ff24464e33f3c2f199e748c99a0efd8b3a8cd7f420ff",
+    "crs": "EPSG:4326",
+    "bounds_wgs84": [
+      48.205081435646434,
+      30.963018488818747,
+      48.356709068653544,
+      31.093670219304244
+    ],
+    "geom_type": "Polygon"
+  },
+  "manifest_sha256": "61d5bb03e612dd5ead23a7c6334e72e11b8d473efd5a0ed56055e3677801b4ad",
+  "date_filter": {
+    "start": "2015-01-01",
+    "end": null
+  },
+  "n_discovered": 5,
+  "n_in_range": 0,
+  "n_in_plan": 0,
+  "qa_raster_read": false,
+  "scenes": [],
+  "wall_time_s": 0.032,
+  "git_sha": "357e75f"
+}

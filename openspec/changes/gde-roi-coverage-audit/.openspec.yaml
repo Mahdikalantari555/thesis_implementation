@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-02
+goal: Quantify how many cloud-free scenes the ROI has from 2015 onward and
+  provide a reusable, honest coverage-audit CLI

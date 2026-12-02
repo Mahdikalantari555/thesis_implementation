@@ -27,6 +27,24 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
   `openspec/changes/archive/rerun-rq-suite-on-real-490/` — archive folder verified
   2026-11-27; the "In progress" listing was stale.
 
+## Done (2026-12-02, change `gde-roi-coverage-audit`)
+
+- ✅ **ROI coverage / cloud-free audit** — owner request: audit data coverage over
+  `Data/RoI/Extent.geojson` from 2015, report how much is cloud-free, fetch weather
+  online via Open-Meteo. Added `scripts/audit_gde_coverage.py` with explicit
+  `--source gde|raw` (the two archives are never merged), `--dry-run`, `--smoke`,
+  QA_PIXEL bits 0–5 decode (water valid, missing QA = `unmaskable`), and cached
+  online Open-Meteo reanalysis with `source_kind: reanalysis`. Dry run first:
+  5 discovered / 0 in range / 0 planned / no raster reads. Smoke: 14 unit tests
+  pass, 3 scenes, 2 with clear pixels. GDE from 2015 = **0** scenes (all five are
+  2013). Raw METRIC from 2015 = 543 scenes, all intersecting the ROI, 539 with
+  clear pixels, 81,248,514 clear ROI pixels (94.89 % of scored pixels; median
+  per-scene clear fraction 1.0). Evidence in `reports/audits/gde_roi_coverage/`.
+  This is L0 inventory/provenance only — QA-clear is not a stress label.
+  Two defects found and fixed during execution: the raw-root default appended
+  `scenes` twice, and the Open-Meteo request sent an invalid `endpoint` param and
+  the nonexistent variable `et0_fao56` (correct: `et0_fao_evapotranspiration`).
+
 ## In progress
 
 - ▶ **continual-hybrid-representation-design (openspec, 2026-11-26)** — design
@@ -450,6 +468,14 @@ missing-coverage rows; nothing is silently substituted. Rows 1–2 need no actio
 
 **`cycle-detection-v3-multindex`** — ACTIVE, 26/27. The v2 producer; keep as-is. Only open item is the optional `--sweep`
 re-gate follow-up (gate FAILED → no switch; production path stays off). Owner call: pursue after the v2 store completes or close it.
+
+**`gde-roi-coverage-audit`** — COMPLETE, 18/18 (2026-12-02). Read-only audit CLI
+(`scripts/audit_gde_coverage.py`) for `Data/RoI/Extent.geojson`: explicit
+`--source gde|raw`, dry-run plan, QA_PIXEL bits 0–5 cloud accounting, optional
+online Open-Meteo weather with reanalysis provenance, `per_scene.csv` /
+`summary.json` / `report.md`. Evidence `reports/audits/gde_roi_coverage/`;
+14 unit tests pass; smoke PASS. GDE from 2015 = 0; raw from 2015 = 543 in range,
+539 with clear pixels. L0 inventory only.
 
 **DORMANT — need an explicit owner decision:** `oracle-floor-audit` (14/15; pool-V σ-floor audit of the voided patch arms)
 and `patch-alarm-statistic-e1` (0/11; channel-max residual aggregation follow-up). Revive with a fresh data/provenance contract, or reject.

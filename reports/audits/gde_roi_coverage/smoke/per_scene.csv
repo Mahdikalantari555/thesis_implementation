@@ -1,0 +1,4 @@
+scene_id,date,date_status,source,qa_path,status,roi_pixels,clear_pixels,cloud_or_invalid_pixels,clear_fraction,qa_top_values,reason
+2013-03-30,2013-03-30,dirname,gde,/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes/scenes/2013-03-30/qa.tif,ok,157690,157690,0,1.0,"[[21824, 157690]]",
+2013-04-23,2013-04-23,dirname,gde,/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes/scenes/2013-04-23/qa.tif,ok,157690,0,157690,0.0,"[[55052, 120824], [22280, 36866]]",
+2013-05-18,2013-05-18,dirname,gde,/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes/scenes/2013-05-18/qa.tif,ok,157690,157690,0,1.0,"[[21824, 157684], [21952, 6]]",
