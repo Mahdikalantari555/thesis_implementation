@@ -1,0 +1,15 @@
+{
+  "views": {
+    "map-fa-on": {
+      "console": 0,
+      "pageErrors": 0,
+      "failedTiles": 0
+    },
+    "map-fa": {
+      "consoleErrors": 0,
+      "pageErrors": 0,
+      "failedTiles": 0
+    }
+  },
+  "pass": true
+}

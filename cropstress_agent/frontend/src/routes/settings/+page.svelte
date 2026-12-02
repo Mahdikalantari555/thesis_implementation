@@ -60,7 +60,15 @@
 
   async function testLlm() {
     testing = true; testResult = null;
-    try { testResult = await api.testLlm(); }
+    try {
+      // Send the values currently on screen — the user has not necessarily
+      // clicked Save first, and the test must exercise the typed URL/key.
+      const values: Record<string, any> = {};
+      for (const [k, v] of Object.entries(draft)) {
+        values[k] = BOOL_KEYS.has(k) ? !!v : k === 'max_agent_steps' ? Number(v) : v;
+      }
+      testResult = await api.testLlm(values);
+    }
     catch (e: any) { testResult = { ok: false, error: e.message }; }
     finally { testing = false; }
   }

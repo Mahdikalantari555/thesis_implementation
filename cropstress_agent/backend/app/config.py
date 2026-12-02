@@ -311,6 +311,47 @@ RUNTIME_SETTING_KEYS = (
 )
 
 
+def _runtime_overlay(db_path: Path) -> Dict[str, Any]:
+    """Runtime edits persisted by the Settings page (highest precedence).
+
+    Read-only and best-effort: a missing/unreadable DB simply means no overlay,
+    so startup never fails because of a settings page write.
+    """
+    import json as _json
+    import sqlite3
+
+    db = Path(db_path)
+    if not db.exists():
+        return {}
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            rows = con.execute("SELECT key, value FROM kv_settings").fetchall()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001 — settings overlay must never block startup
+        return {}
+    allowed = set(RUNTIME_SETTING_KEYS)
+    out: Dict[str, Any] = {}
+    for key, value in rows:
+        if key not in allowed:
+            continue
+        try:
+            out[key] = _json.loads(value)
+        except (TypeError, ValueError):
+            out[key] = value
+    return out
+
+
 def load_settings() -> Settings:
-    """Load and validate settings from the environment."""
-    return Settings.from_env()
+    """Load env/.env settings, then apply the persisted runtime overlay.
+
+    Without the second step the Settings page could write values to SQLite but
+    they were never read back: Save appeared to do nothing and every restart
+    reverted to the environment values.
+    """
+    settings = Settings.from_env()
+    overlay = _runtime_overlay(settings.db_path)
+    if overlay:
+        settings = settings.overlay(overlay)
+    return settings

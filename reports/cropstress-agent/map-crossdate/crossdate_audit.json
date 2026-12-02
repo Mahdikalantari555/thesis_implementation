@@ -1,0 +1,17 @@
+{
+  "views": {
+    "expert-fa": {
+      "consoleErrors": 0,
+      "pageErrors": 0,
+      "failedTiles": 0,
+      "tileResponses": 0
+    },
+    "workspace-fa": {
+      "consoleErrors": 0,
+      "pageErrors": 0,
+      "failedTiles": 0,
+      "tileResponses": 0
+    }
+  },
+  "pass": true
+}

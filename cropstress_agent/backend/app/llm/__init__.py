@@ -53,14 +53,18 @@ class LLMClient:
     def configured(self) -> bool:
         if self.provider in ("none", "", "off", "disabled"):
             return False
-        if not self.api_key:
-            return False
         if self.provider == "gemini":
-            return bool(self.model)
-        return bool(self.model or self.base_url)
+            return bool(self.api_key and self.model)
+        # A local OpenAI-compatible endpoint needs a URL + model, not a key;
+        # hosted providers always need a key.
+        if self.provider == "openai_compatible":
+            return bool(self.base_url and self.model)
+        return bool(self.api_key and (self.model or self.base_url))
 
     def _endpoint(self) -> str:
-        if self.provider in ("openai", "openrouter", "openai-compatible", "custom"):
+        if self.provider in (
+            "openai", "openrouter", "openai_compatible", "openai-compatible", "custom"
+        ):
             base = self.base_url or (
                 "https://openrouter.ai/api/v1"
                 if self.provider == "openrouter"

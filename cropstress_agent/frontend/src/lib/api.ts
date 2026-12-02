@@ -57,7 +57,8 @@ export const api = {
   settings: () => req<any>('/api/settings'),
   saveSettings: (values: Record<string, any>) =>
     req<any>('/api/settings', { method: 'PUT', body: JSON.stringify({ values }) }),
-  testLlm: () => req<any>('/api/settings/test-llm', { method: 'POST' }),
+  testLlm: (values: Record<string, any> = {}) =>
+    req<any>('/api/settings/test-llm', { method: 'POST', body: JSON.stringify({ values }) }),
   evidenceMeta: (id: string) => req<any>(`/api/evidence/${id}`),
   tileUrl: (layer: string, date: string, z: number, x: number, y: number) =>
     `/api/tiles/${layer}/${date}/${z}/${x}/${y}.png`,
