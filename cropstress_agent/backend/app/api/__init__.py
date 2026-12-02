@@ -2097,6 +2097,14 @@ def _render_tile(services, layer: str, date: str, z: int, x: int, y: int) -> byt
     if ix1 <= ix0 or iy1 <= iy0:
         return _blank_tile()
     crop = img.crop((ix0, iy0, ix1, iy1))
+    # The crop is in full-resolution scene-image pixels, while ``tile`` is in
+    # XYZ tile pixels. Resize back to tile scale before pasting; otherwise
+    # high zooms (sx/sy < 1) leave transparent gaps between adjacent tile
+    # content. The fractional tile-space offset is retained for edge tiles.
+    tile_w = max(1, int(round((ix1 - ix0) / sx)))
+    tile_h = max(1, int(round((iy1 - iy0) / sy)))
+    if crop.size != (tile_w, tile_h):
+        crop = crop.resize((tile_w, tile_h), resample=Image.Resampling.BILINEAR)
     tx = int(round(ix0 / sx - vx0))
     ty = int(round(iy0 / sy - vy0))
     # Transparent canvas so partial edge tiles never paint an opaque frame

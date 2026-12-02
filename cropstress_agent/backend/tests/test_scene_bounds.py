@@ -114,20 +114,60 @@ def test_api_overview_scene_summaries_expose_wgs84(client):
         assert list(raster["bounds"]) == pytest.approx(list(raster["bounds"]))
 
 
+def test_tiles_cover_scene_intersection_at_higher_zoom(client):
+    """Regression for high-zoom tiles pasted at scene-image rather than tile scale."""
+    import io
+
+    from PIL import Image
+
+    from app.api import _lonlat_to_tile
+
+    scenes = client.get("/api/scenes").json()["scenes"]
+    scene = next(s for s in scenes if s.get("raster") and s["raster"].get("bounds_wgs84"))
+    date = scene["date"]
+    west, south, east, north = scene["raster"]["bounds_wgs84"]
+    for z in range(11, 15):
+        gx0z, gy0z = _lonlat_to_tile(west, north, z)
+        gx1z, gy1z = _lonlat_to_tile(east, south, z)
+        # Choose a tile centered over the scene, clipped to integer XYZ coords.
+        center_x, center_y = _lonlat_to_tile((west + east) / 2, (south + north) / 2, z)
+        x, y = int(center_x), int(center_y)
+        res = client.get(f"/api/tiles/ndvi/{date}/{z}/{x}/{y}.png")
+        assert res.status_code == 200
+        assert res.headers["content-type"] == "image/png"
+        img = Image.open(io.BytesIO(res.content)).convert("RGBA")
+        assert img.size == (256, 256)
+        alpha = img.getchannel("A")
+        bbox = alpha.getbbox()
+        assert bbox is not None
+
+        # Compare the tile's alpha extent to the exact scene/tile intersection.
+        # This covers both wholly interior and partial-edge tiles in the small
+        # deterministic fixture, and catches the old unscaled scene-image crop.
+        expected = (
+            max(0, int(round((gx0z - x) * 256))),
+            max(0, int(round((gy0z - y) * 256))),
+            min(256, int(round((gx1z - x) * 256))),
+            min(256, int(round((gy1z - y) * 256))),
+        )
+        assert all(abs(actual - target) <= 2 for actual, target in zip(bbox, expected)), (z, bbox, expected)
+        # No transparent holes/grid are permitted inside the scene-covered area.
+        covered = alpha.crop(expected)
+        assert covered.getextrema() == (255, 255)
+
+
 def test_outside_scene_tile_is_transparent_png(client):
     import io
 
     from PIL import Image
 
-    # Same scene grid, far outside the extent (lat 40 vs scene lat ~51).
-    for path in (
-        "/api/tiles/ndvi/2025-04-12/10/536/387.png",
-        "/api/tiles/ndvi/2025-04-12/10/0/0.png",
-    ):
-        res = client.get(path)
+    scenes = client.get("/api/scenes").json()["scenes"]
+    date = next(s["date"] for s in scenes if s.get("raster"))
+    # Tile 0/0 is outside the demo scene at every tested zoom/date.
+    for z in range(11, 15):
+        res = client.get(f"/api/tiles/ndvi/{date}/{z}/0/0.png")
         assert res.status_code == 200
         assert res.headers["content-type"] == "image/png"
         img = Image.open(io.BytesIO(res.content)).convert("RGBA")
         assert img.size == (256, 256)
-        # Fully transparent — the basemap must show through, not a dark frame.
         assert img.getextrema()[3] == (0, 0)

@@ -27,6 +27,9 @@
   let inspect: any = null;
   let inspecting = false;
   let anomalies: any[] = [];
+  let allAnomalies: any[] = [];
+  let crossDateLoaded = false;
+  let crossDateLoadFailed = false;
   let selectedAnomaly: any = null;
   /** WGS84 only — the projected raster.bounds never reaches MapLibre. */
   let sceneBounds: [number, number, number, number] | null = null;
@@ -43,7 +46,10 @@
       scenes = sc.scenes;
       fields = fl.fields;
       anomalies = an.anomalies;
-      date = scenes[scenes.length - 1]?.date || '';
+      allAnomalies = an.anomalies || [];
+      crossDateLoaded = true;
+      const latestWithRegions = [...scenes].reverse().find((s) => allAnomalies.some((a) => a.date === s.date));
+      date = latestWithRegions?.date || scenes[scenes.length - 1]?.date || '';
       compareDate = scenes[Math.max(0, scenes.length - 2)]?.date || '';
       const wgs = scenes[0]?.raster?.bounds_wgs84;
       sceneBounds = Array.isArray(wgs) && wgs.length === 4 && wgs.every((n: any) => Number.isFinite(Number(n)))
@@ -57,6 +63,8 @@
       refreshAnomalies();
     } catch (e: any) {
       error = e.message;
+      crossDateLoadFailed = true;
+      crossDateLoaded = true;
     }
   });
 
@@ -80,8 +88,20 @@
             geometry: a.geometry
           }))
       };
-      selectedAnomaly = null;
     } catch { /* keep the previous collection rather than showing stale labels */ }
+  }
+
+  async function selectDate() {
+    selectedAnomaly = null;
+    await refreshAnomalies();
+  }
+
+  async function inspectCrossDateRegion(region: any) {
+    date = region.date;
+    selectedAnomaly = region;
+    selectedField = region.field_id || null;
+    fieldInfo = selectedField ? fields.find((f) => f.id === selectedField) || null : null;
+    await refreshAnomalies();
   }
 
   async function onSelectField(id: string) {
@@ -124,6 +144,10 @@
   }
 
   $: fieldAnomalies = anomalies.filter((a) => !selectedField || a.field_id === selectedField);
+  $: crossDateGroups = scenes.map((scene) => ({
+    date: scene.date,
+    regions: allAnomalies.filter((region) => region.date === scene.date)
+  }));
   $: layerLabel = msg(LAYERS.find((l) => l.id === layer)?.key || 'layers.ndvi');
 
   $: mapLocale = $locale === 'fa'
@@ -137,7 +161,7 @@
     <aside class="w-56 shrink-0 border-e border-border bg-panel/60 p-3 space-y-4 overflow-y-auto">
       <div>
         <div class="label">{$t('workspace.acquisitionDate')}</div>
-        <select class="input w-full font-mono text-xs" bind:value={date} on:change={refreshAnomalies}>
+        <select class="input w-full font-mono text-xs" bind:value={date} on:change={selectDate}>
           {#each scenes as s}
             <option value={s.date}>
               {s.date}{s.quality?.flag !== 'good' ? ` ⚠ ${s.quality?.flag}` : ''}
@@ -185,6 +209,44 @@
           </select>
           <div class="text-[10px] text-dim" dir="ltr">
             {$t('workspace.beforeDate', { date: compareDate })} · {$t('workspace.afterDate', { date })}
+          </div>
+        {/if}
+      </div>
+
+      <div class="border-t border-border pt-3">
+        <div class="label">{$t('workspace.crossDateRegions')}</div>
+        <div class="text-[10px] text-dim mb-2">{$t('workspace.crossDateHint')}</div>
+        {#if !crossDateLoaded}
+          <div class="text-[11px] text-dim animate-pulse">{$t('workspace.crossDateLoading')}</div>
+        {:else if crossDateLoadFailed}
+          <div class="text-[11px] text-warn">{$t('workspace.crossDateUnavailable')}</div>
+        {:else}
+          <div class="max-h-72 overflow-y-auto space-y-2">
+            {#each crossDateGroups as group (group.date)}
+              <div class="rounded border border-border bg-bg/60">
+                <button class="w-full flex items-center justify-between px-2 py-1 text-[11px] hover:text-accent"
+                        aria-label={$t('workspace.crossDateSelect', { date: group.date })}
+                        on:click={() => { date = group.date; selectDate(); }}>
+                  <span class="font-mono">{group.date}</span>
+                  <span class="text-dim">{group.regions.length}</span>
+                </button>
+                {#if group.regions.length}
+                  <div class="border-t border-border/60 p-1 space-y-1">
+                    {#each group.regions as region (region.id)}
+                      <button class="w-full text-start px-1.5 py-1 rounded text-[10px] hover:bg-panel2
+                                      {selectedAnomaly?.id === region.id ? 'bg-accent/10 text-accent' : 'text-dim'}"
+                              on:click={() => inspectCrossDateRegion(region)}>
+                        <span class="inline-block w-2 h-2 rounded-sm me-1" style="background:{TYPE_COLORS[region.anomaly_type] || '#94a3b8'}"></span>
+                        <span class="font-mono">{region.id}</span>
+                        <span> · {region.field_id || '—'}</span>
+                      </button>
+                    {/each}
+                  </div>
+                {:else}
+                  <div class="border-t border-border/60 px-2 py-1 text-[10px] text-dim">{$t('workspace.crossDateNoRegions')}</div>
+                {/if}
+              </div>
+            {/each}
           </div>
         {/if}
       </div>

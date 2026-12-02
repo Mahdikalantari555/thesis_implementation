@@ -271,7 +271,25 @@ scene extent it falls back to the fields' footprint, then anomalies, then a neut
 world view, and states that scene bounds are absent. The camera is derived from the
 data extent — there is no fixed default centre. Tiles fully outside a scene return a
 fully transparent PNG (never an opaque frame), so the basemap shows through and a
-basemap outage cannot hide the data overlay.
+basemap outage cannot hide the data overlay. `_render_tile()` resizes the intersected
+full-resolution scene crop back to its XYZ tile-pixel dimensions before pasting; edge
+tiles retain transparent pixels outside the scene extent. The tile endpoint remains
+256×256 PNG at every supported zoom.
+
+### Cross-date review and map boundaries
+
+Every `MapView` includes an EN/FA field-boundary button, initially visible. A
+locale-independent Svelte store carries its state across mounted map routes for the
+current browser session; only `field-fill` and `field-line` visibility changes, not
+raster, anomaly, or basemap rendering.
+
+Expert Inspection starts with an acquisition-date table sourced from `/api/scenes`
+(scene QA/cloud metadata) and `/api/anomalies` (date counts), even before a pixel or
+field is selected. Anomaly Detection keeps its date-filtered map while also listing
+all returned anomaly regions grouped by acquisition date. Clicking a date/region
+updates the single-date view. Missing QA/cloud values remain explicit gaps, and a
+zero count means no region was returned for that scene; neither panel assigns an
+agronomic diagnosis.
 
 ### Bilingual interface (EN / FA)
 

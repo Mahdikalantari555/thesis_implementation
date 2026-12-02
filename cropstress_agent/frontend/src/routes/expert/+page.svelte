@@ -36,6 +36,9 @@
 
   let mode: 'pixel' | 'field' = 'pixel';
   let scenes: any[] = [];
+  let allAnomalies: any[] = [];
+  let anomaliesLoaded = false;
+  let anomaliesLoadFailed = false;
   let fields: any[] = [];
   let fieldsGeo: any = null;
   let date = '';
@@ -68,10 +71,14 @@
 
   onMount(async () => {
     try {
-      const [sc, fl, tax] = await Promise.all([api.scenes(), api.fields(), api.annotationTaxonomy()]);
+      const [sc, fl, tax, an] = await Promise.all([
+        api.scenes(), api.fields(), api.annotationTaxonomy(), api.anomalies()
+      ]);
       scenes = sc.scenes;
       fields = fl.fields;
       taxonomy = tax;
+      allAnomalies = an.anomalies || [];
+      anomaliesLoaded = true;
       date = scenes[scenes.length - 1]?.date || '';
       const wgs = scenes[0]?.raster?.bounds_wgs84;
       sceneBounds = Array.isArray(wgs) && wgs.length === 4 && wgs.every((n: any) => Number.isFinite(Number(n)))
@@ -100,6 +107,8 @@
       }
     } catch (e: any) {
       error = e.message;
+      anomaliesLoadFailed = true;
+      anomaliesLoaded = true;
     }
   });
 
@@ -201,6 +210,15 @@
   }
   function fieldStat(v: string, date: string): any {
     return (hist?.series?.[v] || []).find((x: any) => x.date === date) || null;
+  }
+  function cloudPercent(scene: any): string {
+    const fraction = scene?.quality?.cloud_fraction;
+    return fraction == null || !Number.isFinite(Number(fraction))
+      ? msg('expert.crossDateGap')
+      : `${fmt(Number(fraction) * 100, 1)}%`;
+  }
+  function anomalyCountFor(date: string): number {
+    return allAnomalies.filter((region) => region.date === date).length;
   }
 
   // --- weather ------------------------------------------------------------ //
@@ -352,6 +370,44 @@
     <!-- evidence panel -->
     <div class="flex-1 overflow-y-auto p-3 space-y-3 min-w-0">
       {#if error}<div class="panel border-warn/40 text-warn text-xs p-2">{error}</div>{/if}
+      <section class="panel p-3" aria-labelledby="cross-date-review-title">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h2 id="cross-date-review-title" class="font-semibold text-sm">{$t('expert.crossDateTitle')}</h2>
+            <p class="text-[11px] text-dim mt-1">{$t('expert.crossDateGuidance')}</p>
+          </div>
+          {#if !anomaliesLoaded}<span class="text-[11px] text-dim animate-pulse">{$t('expert.crossDateLoading')}</span>
+          {:else if anomaliesLoadFailed}<span class="text-[11px] text-warn">{$t('expert.crossDateUnavailable')}</span>{/if}
+        </div>
+        <div class="overflow-x-auto mt-3">
+          <table class="w-full text-[11px] text-start">
+            <thead class="text-dim border-b border-border">
+              <tr>
+                <th class="text-start py-1 pe-3">{$t('expert.date')}</th>
+                <th class="text-start py-1 pe-3">{$t('expert.crossDateQa')}</th>
+                <th class="text-start py-1 pe-3">{$t('expert.crossDateCloud')}</th>
+                <th class="text-start py-1">{$t('expert.crossDateRegions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each scenes as s (s.date)}
+                <tr class="border-b border-border/60 last:border-0">
+                  <td class="py-1.5 pe-3">
+                    <button class="font-mono text-accent hover:underline" aria-label={$t('expert.crossDateSelect', { date: s.date })} on:click={() => (date = s.date)}>{s.date}</button>
+                  </td>
+                  <td class="py-1.5 pe-3 font-mono">{s.quality?.flag || 'unknown'}</td>
+                  <td class="py-1.5 pe-3 font-mono">{cloudPercent(s)}</td>
+                  <td class="py-1.5 font-mono">
+                    {anomaliesLoaded && !anomaliesLoadFailed ? anomalyCountFor(s.date) : $t('expert.crossDateGap')}
+                  </td>
+                </tr>
+              {:else}
+                <tr><td colspan="4" class="py-2 text-dim">{$t('expert.crossDateGap')}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </section>
       {#if loading}<div class="text-xs text-dim animate-pulse">{$t('expert.loadingTimeline')}</div>{/if}
 
       {#if !hist && !loading}
