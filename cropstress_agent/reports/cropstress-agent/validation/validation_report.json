@@ -1,0 +1,1243 @@
+{
+ "tool": "validate_real_dataset.py",
+ "tool_version": "1.1.0",
+ "generated_at": "2026-12-02T13:37:33Z",
+ "seed": 42,
+ "argv": [
+  "scripts/validate_real_dataset.py",
+  "--root",
+  "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes",
+  "--product",
+  "landsat_c2_level2",
+  "--dates",
+  "30",
+  "--seed",
+  "42",
+  "--out",
+  "reports/cropstress-agent/validation"
+ ],
+ "git_sha": "357e75f71f5d2b4675d34f80f1b6631c0a60812e",
+ "git_sha_reason": null,
+ "git_dirty": true,
+ "git_dirty_reason": null,
+ "dataset_root": "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes",
+ "dataset_root_reason": null,
+ "product": "landsat_c2_level2",
+ "product_reason": null,
+ "dates_checked": [
+  "2013-03-30",
+  "2013-04-23",
+  "2013-05-18",
+  "2013-05-25",
+  "2013-06-03"
+ ],
+ "dates_checked_reason": null,
+ "n": 5000,
+ "n_reason": null,
+ "n_definition": "pixels sampled for windowed-versus-full export equality on the first checked date",
+ "n_requested_max": 5000,
+ "wall_time_seconds": 3.38,
+ "dataset": {
+  "root": "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes",
+  "dataset_id": null,
+  "dataset_kind": "real",
+  "product": "landsat_c2_level2",
+  "fields_file": "/home/mahdi/RS/Thesis/Data/Processed/cropstress_scenes/fields.geojson",
+  "manifest_synthetic_flag": false
+ },
+ "dataset_kind": "real",
+ "n_dates_available": 5,
+ "n_dates_checked": 5,
+ "status": "fail",
+ "fatal_error": null,
+ "counts": {
+  "checks": 87,
+  "pass": 51,
+  "warn": 35,
+  "fail": 1
+ },
+ "checks": [
+  {
+   "id": "scene_discovery",
+   "status": "pass",
+   "detail": "5 scene(s) discovered: ['2013-03-30', '2013-04-23', '2013-05-18', '2013-05-25', '2013-06-03']",
+   "n_scenes": 5
+  },
+  {
+   "id": "field_discovery",
+   "status": "pass",
+   "detail": "490 field polygon(s)",
+   "n_fields": 490
+  },
+  {
+   "id": "grid_alignment",
+   "status": "pass",
+   "detail": {
+    "aligned": true,
+    "checked_bands": [
+     "blue",
+     "green",
+     "nir",
+     "qa",
+     "red",
+     "swir1",
+     "swir2",
+     "lst"
+    ],
+    "problems": []
+   },
+   "date": "2013-03-30"
+  },
+  {
+   "id": "grid_alignment",
+   "status": "pass",
+   "detail": {
+    "aligned": true,
+    "checked_bands": [
+     "blue",
+     "green",
+     "nir",
+     "qa",
+     "red",
+     "swir1",
+     "swir2",
+     "lst"
+    ],
+    "problems": []
+   },
+   "date": "2013-04-23"
+  },
+  {
+   "id": "grid_alignment",
+   "status": "pass",
+   "detail": {
+    "aligned": true,
+    "checked_bands": [
+     "blue",
+     "green",
+     "nir",
+     "qa",
+     "red",
+     "swir1",
+     "swir2",
+     "lst"
+    ],
+    "problems": []
+   },
+   "date": "2013-05-18"
+  },
+  {
+   "id": "grid_alignment",
+   "status": "pass",
+   "detail": {
+    "aligned": true,
+    "checked_bands": [
+     "blue",
+     "green",
+     "nir",
+     "qa",
+     "red",
+     "swir1",
+     "swir2",
+     "lst"
+    ],
+    "problems": []
+   },
+   "date": "2013-05-25"
+  },
+  {
+   "id": "grid_alignment",
+   "status": "pass",
+   "detail": {
+    "aligned": true,
+    "checked_bands": [
+     "blue",
+     "green",
+     "nir",
+     "qa",
+     "red",
+     "swir1",
+     "swir2",
+     "lst"
+    ],
+    "problems": []
+   },
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/blue: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/green: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/red: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/nir: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/swir1: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/swir2: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-03-30/lst: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-03-30"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/blue: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/green: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/red: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/nir: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/swir1: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/swir2: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-04-23/lst: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/blue: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/green: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/red: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/nir: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/swir1: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/swir2: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-18/lst: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-18"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/blue: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/green: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/red: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/nir: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/swir1: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/swir2: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-05-25/lst: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-05-25"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/blue: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/green: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/red: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/nir: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/swir1: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/swir2: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_problem_recorded",
+   "status": "warn",
+   "detail": "2013-06-03/lst: scale_offset_not_applied_float_source_double_scaling_guard",
+   "date": "2013-06-03"
+  },
+  {
+   "id": "calibration_summary",
+   "status": "pass",
+   "detail": "7 band(s) checked across 5 date(s)",
+   "bands": {
+    "blue": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "green": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "red": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "nir": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "swir1": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "swir2": {
+     "unit": "reflectance",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    },
+    "lst": {
+     "unit": "kelvin",
+     "dates_checked": 5,
+     "scale_applied": false,
+     "source_dtypes": [
+      "float64"
+     ],
+     "problems": [
+      "scale_offset_not_applied_float_source_double_scaling_guard"
+     ],
+     "max_out_of_range_fraction": 0.0,
+     "max_invalid_fraction": 1.0
+    }
+   }
+  },
+  {
+   "id": "qa_valid_fraction",
+   "status": "pass",
+   "detail": "2013-03-30: 100.00% valid pixels (convention 'landsat_c2_qa_pixel')",
+   "date": "2013-03-30",
+   "valid_fraction": 1.0
+  },
+  {
+   "id": "qa_bitwise_consistency",
+   "status": "pass",
+   "detail": "2013-03-30: provider mask == decode_qa_pixel-based mask",
+   "date": "2013-03-30",
+   "fill_fraction": 0.0,
+   "cloud_fraction": 0.0,
+   "cloud_confidence_levels": [
+    1
+   ]
+  },
+  {
+   "id": "qa_valid_fraction",
+   "status": "fail",
+   "detail": "2013-04-23: QA convention 'landsat_c2_qa_pixel' masks 100% of pixels \u2014 convention/config mismatch suspected",
+   "date": "2013-04-23"
+  },
+  {
+   "id": "qa_bitwise_consistency",
+   "status": "pass",
+   "detail": "2013-04-23: provider mask == decode_qa_pixel-based mask",
+   "date": "2013-04-23",
+   "fill_fraction": 0.0,
+   "cloud_fraction": 1.0,
+   "cloud_confidence_levels": [
+    3
+   ]
+  },
+  {
+   "id": "qa_valid_fraction",
+   "status": "pass",
+   "detail": "2013-05-18: 100.00% valid pixels (convention 'landsat_c2_qa_pixel')",
+   "date": "2013-05-18",
+   "valid_fraction": 1.0
+  },
+  {
+   "id": "qa_bitwise_consistency",
+   "status": "pass",
+   "detail": "2013-05-18: provider mask == decode_qa_pixel-based mask",
+   "date": "2013-05-18",
+   "fill_fraction": 0.0,
+   "cloud_fraction": 0.0,
+   "cloud_confidence_levels": [
+    1
+   ]
+  },
+  {
+   "id": "qa_valid_fraction",
+   "status": "pass",
+   "detail": "2013-05-25: 95.58% valid pixels (convention 'landsat_c2_qa_pixel')",
+   "date": "2013-05-25",
+   "valid_fraction": 0.955786
+  },
+  {
+   "id": "qa_bitwise_consistency",
+   "status": "pass",
+   "detail": "2013-05-25: provider mask == decode_qa_pixel-based mask",
+   "date": "2013-05-25",
+   "fill_fraction": 0.0,
+   "cloud_fraction": 0.001273,
+   "cloud_confidence_levels": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "qa_valid_fraction",
+   "status": "pass",
+   "detail": "2013-06-03: 100.00% valid pixels (convention 'landsat_c2_qa_pixel')",
+   "date": "2013-06-03",
+   "valid_fraction": 1.0
+  },
+  {
+   "id": "qa_bitwise_consistency",
+   "status": "pass",
+   "detail": "2013-06-03: provider mask == decode_qa_pixel-based mask",
+   "date": "2013-06-03",
+   "fill_fraction": 0.0,
+   "cloud_fraction": 0.0,
+   "cloud_confidence_levels": [
+    1
+   ]
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/ndvi: n=234112, nan=0, raw_min=-0.2928171092967806, raw_max=0.6813212684504679, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "ndvi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.2928171092967806,
+   "raw_max": 0.6813212684504679,
+   "clipped_min": -0.2928171092967806,
+   "clipped_max": 0.6813212684504679
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/savi: n=234112, nan=0, raw_min=-0.14518719982238304, raw_max=0.5050305016844215, valid_range=(-1.5, 1.5), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "savi",
+   "version": "1.1.0",
+   "valid_range": [
+    -1.5,
+    1.5
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.14518719982238304,
+   "raw_max": 0.5050305016844215,
+   "clipped_min": -0.14518719982238304,
+   "clipped_max": 0.5050305016844215
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/ndmi: n=234112, nan=0, raw_min=-0.23472711560194115, raw_max=0.3899924566255971, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "ndmi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.23472711560194115,
+   "raw_max": 0.3899924566255971,
+   "clipped_min": -0.23472711560194115,
+   "clipped_max": 0.3899924566255971
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/ndwi: n=234112, nan=0, raw_min=-0.6607518401682438, raw_max=0.29487684116757473, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "ndwi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.6607518401682438,
+   "raw_max": 0.29487684116757473,
+   "clipped_min": -0.6607518401682438,
+   "clipped_max": 0.29487684116757473
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/evi: n=234112, nan=0, raw_min=-0.12593880321512635, raw_max=0.5332170143019538, valid_range=(-2.0, 3.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "evi",
+   "version": "1.0.0",
+   "valid_range": [
+    -2.0,
+    3.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.12593880321512635,
+   "raw_max": 0.5332170143019538,
+   "clipped_min": -0.12593880321512635,
+   "clipped_max": 0.5332170143019538
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-03-30/msi: n=234112, nan=0, raw_min=0.43885672937771353, raw_max=1.6134468380820015, valid_range=(0.0, 15.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-03-30",
+   "index": "msi",
+   "version": "1.0.0",
+   "valid_range": [
+    0.0,
+    15.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": 0.43885672937771353,
+   "raw_max": 1.6134468380820015,
+   "clipped_min": 0.43885672937771353,
+   "clipped_max": 1.6134468380820015
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/ndvi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "ndvi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/savi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(-1.5, 1.5), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "savi",
+   "version": "1.1.0",
+   "valid_range": [
+    -1.5,
+    1.5
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/ndmi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "ndmi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/ndwi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "ndwi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/evi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(-2.0, 3.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "evi",
+   "version": "1.0.0",
+   "valid_range": [
+    -2.0,
+    3.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-04-23/msi: n=234112, nan=234112, raw_min=None, raw_max=None, valid_range=(0.0, 15.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-04-23",
+   "index": "msi",
+   "version": "1.0.0",
+   "valid_range": [
+    0.0,
+    15.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": null,
+   "raw_max": null,
+   "clipped_min": null,
+   "clipped_max": null
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/ndvi: n=234112, nan=0, raw_min=-0.5379703322185581, raw_max=0.7323702758376006, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "ndvi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.5379703322185581,
+   "raw_max": 0.7323702758376006,
+   "clipped_min": -0.5379703322185581,
+   "clipped_max": 0.7323702758376006
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/savi: n=234112, nan=0, raw_min=-0.2422896468719495, raw_max=0.5401184897882515, valid_range=(-1.5, 1.5), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "savi",
+   "version": "1.1.0",
+   "valid_range": [
+    -1.5,
+    1.5
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.2422896468719495,
+   "raw_max": 0.5401184897882515,
+   "clipped_min": -0.2422896468719495,
+   "clipped_max": 0.5401184897882515
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/ndmi: n=234112, nan=0, raw_min=-0.2551107912347058, raw_max=0.6112069277435385, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "ndmi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.2551107912347058,
+   "raw_max": 0.6112069277435385,
+   "clipped_min": -0.2551107912347058,
+   "clipped_max": 0.6112069277435385
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/ndwi: n=234112, nan=0, raw_min=-0.6702389125000655, raw_max=0.47680939499901037, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "ndwi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.6702389125000655,
+   "raw_max": 0.47680939499901037,
+   "clipped_min": -0.6702389125000655,
+   "clipped_max": 0.47680939499901037
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/evi: n=234112, nan=0, raw_min=-0.2101830675042696, raw_max=0.5966497270845097, valid_range=(-2.0, 3.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "evi",
+   "version": "1.0.0",
+   "valid_range": [
+    -2.0,
+    3.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.2101830675042696,
+   "raw_max": 0.5966497270845097,
+   "clipped_min": -0.2101830675042696,
+   "clipped_max": 0.5966497270845097
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-18/msi: n=234112, nan=0, raw_min=0.241305486937645, raw_max=1.68496304747808, valid_range=(0.0, 15.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-18",
+   "index": "msi",
+   "version": "1.0.0",
+   "valid_range": [
+    0.0,
+    15.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": 0.241305486937645,
+   "raw_max": 1.68496304747808,
+   "clipped_min": 0.241305486937645,
+   "clipped_max": 1.68496304747808
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/ndvi: n=234112, nan=14009, raw_min=-0.3815038948316454, raw_max=0.8315253169991701, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "ndvi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.3815038948316454,
+   "raw_max": 0.8315253169991701,
+   "clipped_min": -0.3815038948316454,
+   "clipped_max": 0.8315253169991701
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/savi: n=234112, nan=14009, raw_min=-0.1531417153128627, raw_max=0.6382933533843398, valid_range=(-1.5, 1.5), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "savi",
+   "version": "1.1.0",
+   "valid_range": [
+    -1.5,
+    1.5
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.1531417153128627,
+   "raw_max": 0.6382933533843398,
+   "clipped_min": -0.1531417153128627,
+   "clipped_max": 0.6382933533843398
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/ndmi: n=234112, nan=14009, raw_min=-0.2919437809875738, raw_max=0.5906984177720953, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "ndmi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.2919437809875738,
+   "raw_max": 0.5906984177720953,
+   "clipped_min": -0.2919437809875738,
+   "clipped_max": 0.5906984177720953
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/ndwi: n=234112, nan=14009, raw_min=-0.7397980946964311, raw_max=0.46540657179536205, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "ndwi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.7397980946964311,
+   "raw_max": 0.46540657179536205,
+   "clipped_min": -0.7397980946964311,
+   "clipped_max": 0.46540657179536205
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/evi: n=234112, nan=14009, raw_min=-0.17278874095458777, raw_max=0.7308433801621637, valid_range=(-2.0, 3.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "evi",
+   "version": "1.0.0",
+   "valid_range": [
+    -2.0,
+    3.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.17278874095458777,
+   "raw_max": 0.7308433801621637,
+   "clipped_min": -0.17278874095458777,
+   "clipped_max": 0.7308433801621637
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-05-25/msi: n=234112, nan=14009, raw_min=0.257309353963629, raw_max=1.8246344658755134, valid_range=(0.0, 15.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-05-25",
+   "index": "msi",
+   "version": "1.0.0",
+   "valid_range": [
+    0.0,
+    15.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": 0.257309353963629,
+   "raw_max": 1.8246344658755134,
+   "clipped_min": 0.257309353963629,
+   "clipped_max": 1.8246344658755134
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/ndvi: n=234112, nan=0, raw_min=-0.0490411808151973, raw_max=0.5286941210291792, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "ndvi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.0490411808151973,
+   "raw_max": 0.5286941210291792,
+   "clipped_min": -0.0490411808151973,
+   "clipped_max": 0.5286941210291792
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/savi: n=234112, nan=0, raw_min=-0.04166928601312354, raw_max=0.4177472173847202, valid_range=(-1.5, 1.5), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "savi",
+   "version": "1.1.0",
+   "valid_range": [
+    -1.5,
+    1.5
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.04166928601312354,
+   "raw_max": 0.4177472173847202,
+   "clipped_min": -0.04166928601312354,
+   "clipped_max": 0.4177472173847202
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/ndmi: n=234112, nan=0, raw_min=-0.06855853543614754, raw_max=0.3266647435347684, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "ndmi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.06855853543614754,
+   "raw_max": 0.3266647435347684,
+   "clipped_min": -0.06855853543614754,
+   "clipped_max": 0.3266647435347684
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/ndwi: n=234112, nan=0, raw_min=-0.5172241615286193, raw_max=-0.0018182184684229846, valid_range=(-1.0, 1.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "ndwi",
+   "version": "1.0.0",
+   "valid_range": [
+    -1.0,
+    1.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.5172241615286193,
+   "raw_max": -0.0018182184684229846,
+   "clipped_min": -0.5172241615286193,
+   "clipped_max": -0.0018182184684229846
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/evi: n=234112, nan=0, raw_min=-0.04437858552305789, raw_max=0.4478936440961756, valid_range=(-2.0, 3.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "evi",
+   "version": "1.0.0",
+   "valid_range": [
+    -2.0,
+    3.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": -0.04437858552305789,
+   "raw_max": 0.4478936440961756,
+   "clipped_min": -0.04437858552305789,
+   "clipped_max": 0.4478936440961756
+  },
+  {
+   "id": "index_values",
+   "status": "pass",
+   "detail": "2013-06-03/msi: n=234112, nan=0, raw_min=0.5075398737673511, raw_max=1.147209541435328, valid_range=(0.0, 15.0), clipped=0, preclip_out_of_range_fraction=0.000000",
+   "date": "2013-06-03",
+   "index": "msi",
+   "version": "1.0.0",
+   "valid_range": [
+    0.0,
+    15.0
+   ],
+   "fabricated": 0,
+   "preclip_out_of_range_count": 0,
+   "preclip_out_of_range_fraction": 0.0,
+   "clipped_count": 0,
+   "clipped_fraction": 0.0,
+   "raw_min": 0.5075398737673511,
+   "raw_max": 1.147209541435328,
+   "clipped_min": 0.5075398737673511,
+   "clipped_max": 1.147209541435328
+  },
+  {
+   "id": "index_registry",
+   "status": "pass",
+   "detail": "registry version 2.0.0",
+   "registry_version": "2.0.0"
+  },
+  {
+   "id": "field_aggregation_summary",
+   "status": "pass",
+   "detail": "2013-03-30: aggregated 490/490 fields (valid pixels only)",
+   "date": "2013-03-30",
+   "fields_checked": 490
+  },
+  {
+   "id": "pixel_roundtrip",
+   "status": "pass",
+   "detail": "75 pixel(s): row/col -> lon/lat -> row/col round-trip exact; vectorized path agrees; centers follow the true affine transform"
+  },
+  {
+   "id": "export_windowed_reads",
+   "status": "pass",
+   "detail": "2013-03-30: 5000 sampled pixels; chunked windowed reads are bit-identical to full-array reads for red/nir",
+   "date": "2013-03-30",
+   "sample_size": 5000
+  }
+ ],
+ "failures_verbatim": [
+  "2013-04-23: QA convention 'landsat_c2_qa_pixel' masks 100% of pixels \u2014 convention/config mismatch suspected"
+ ],
+ "performance": {
+  "total_seconds": 3.38,
+  "stage_seconds": {
+   "discovery": 0.557,
+   "alignment": 0.07,
+   "calibration": 0.622,
+   "qa": 0.259,
+   "indices": 0.763,
+   "field_aggregation": 0.594,
+   "pixel_roundtrip": 0.008,
+   "export_correctness": 0.206
+  },
+  "peak_ram_mb": 197.2,
+  "platform": "Linux-7.3.6-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "python": "3.11.18"
+ },
+ "software_validation_only": true,
+ "disclaimer": "SOFTWARE VALIDATION ONLY. These checks verify that the platform reads, calibrates, masks, aggregates and exports this dataset correctly. Passing them is NOT scientific validation of crop-stress results; scientific conclusions require expert review of real observations."
+}
