@@ -294,20 +294,23 @@ def detect_causal_boundaries(
                 active_provisional["trough_ndvi"] = round(cur_raw, 4)
                 active_provisional["drop_ndvi"] = round(active_provisional["peak_ndvi"] - cur_raw, 4)
                 active_provisional["confirmation_count"] = 0
-                continue
-            active_provisional["confirmation_count"] = len(post_vals)
-            if len(post_vals) >= config.k_confirm:
-                # Check that NDVI didn't immediately snap back above peak (single-date cloud glitch)
-                post_mean = float(np.mean(post_vals[: config.k_confirm]))
-                if post_mean <= active_provisional["peak_ndvi"] - 0.5 * config.min_drop_ndvi:
-                    active_provisional["status"] = "final"
-                    active_provisional["confirmed_at"] = cur_date
-                    boundaries.append(active_provisional)
-                    last_boundary_dt = _parse_day(active_provisional["date"])
-                    active_provisional = None
-                else:
-                    # Single-date transient drop rejected after causal lookahead confirmation
-                    active_provisional = None
+            else:
+                active_provisional["confirmation_count"] = len(post_vals)
+                if len(post_vals) >= config.k_confirm:
+                    # Check that NDVI stays near dormancy after harvest (not a cloud glitch).
+                    # A true harvest should show sustained low NDVI near dormant_ceiling.
+                    # A cloud glitch will snap back toward growth values.
+                    post_mean = float(np.mean(post_vals[: config.k_confirm]))
+                    dormant_threshold = config.dormant_ndvi_ceiling + 0.10  # same ceiling used for detection
+                    if post_mean <= dormant_threshold:
+                        active_provisional["status"] = "final"
+                        active_provisional["confirmed_at"] = cur_date
+                        boundaries.append(active_provisional)
+                        last_boundary_dt = _parse_day(active_provisional["date"])
+                        active_provisional = None
+                    else:
+                        # Single-date transient drop rejected after causal lookahead confirmation
+                        active_provisional = None
             continue
 
         # Look for a new cycle boundary only after min_cycle_days since last boundary

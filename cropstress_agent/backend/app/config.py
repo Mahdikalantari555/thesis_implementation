@@ -331,9 +331,9 @@ class Settings:
         out["vision_api_key_set"] = bool(self.vision_api_key)
         out["api_token_set"] = bool(self.api_token)
         if redact_secrets:
-            out["llm_api_key"] = ""
-            out["vision_api_key"] = ""
-            out["api_token"] = ""
+            out["llm_api_key"] = "***"
+            out["vision_api_key"] = "***"
+            out["api_token"] = "***"
         return out
 
 
