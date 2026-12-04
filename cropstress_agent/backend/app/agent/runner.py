@@ -255,12 +255,14 @@ class AgentRunner:
         report_out: Dict[str, Any] = {}
         evidence_summary: Dict[str, Any] = {}
         intent = "general_survey"
+        plan_dict: Dict[str, Any] = {}
 
         try:
             # 1. Plan
             plan = self.planner.plan(request)
             intent = plan.intent
-            memory.update_investigation(inv_id, intent=intent, plan_json=plan.to_dict())
+            plan_dict = plan.to_dict()
+            memory.update_investigation(inv_id, intent=intent, plan_json=plan_dict)
             trace.append(
                 {
                     "kind": "plan",
@@ -294,11 +296,13 @@ class AgentRunner:
                 if obs.get("kind") == "memory":
                     continue
                 if not obs.get("ok") and obs.get("fatal"):
-                    error = obs.get("error")
+                    error = obs.get("error") or f"fatal error in {obs.get('tool')}"
                     break
 
             # 3. Evaluate evidence
             evaluation = self.evaluator.evaluate(intent, trace)
+            if error is None and evaluation.get("tool_calls_ok", 0) == 0 and evaluation.get("tool_calls_failed", 0) > 0:
+                error = "All tool calls failed during investigation."
             trace.append(
                 {
                     "kind": "evaluation",
@@ -373,14 +377,15 @@ class AgentRunner:
                     provider_used=provider_used,
                     duration_ms=int((time.time() - t0) * 1000),
                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as persist_exc:  # noqa: BLE001
+                logger.error("failed to persist error state for %s: %s", inv_id, persist_exc)
+                raise
 
         return RunResult(
             investigation_id=inv_id,
             status="failed" if error else "completed",
             intent=intent,
-            plan=(trace[0] if trace else {}),
+            plan=plan_dict or (trace[0] if trace else {}),
             trace=trace,
             evidence=evidence_summary,
             report=report_out if isinstance(report_out, dict) else {},
@@ -455,6 +460,7 @@ class AgentRunner:
             "tool": step.tool,
             "args": _safe_args(args),
             "ok": ok,
+            "fatal": bool(result.get("fatal", False)),
             "result": _truncate(result),
             "error": result.get("error"),
             "reasoning_summary": summary,
@@ -494,14 +500,24 @@ class AgentRunner:
 class JobManager:
     """Thread-backed background investigations with progress polling."""
 
-    def __init__(self, runner_factory: Callable[[], AgentRunner]):
+    def __init__(self, runner_factory: Callable[[], AgentRunner], max_jobs: int = 100):
         self._factory = runner_factory
+        self._max_jobs = max(10, int(max_jobs))
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
 
     def start(self, request: str) -> str:
         job_id = f"JOB-{uuid.uuid4().hex[:10].upper()}"
         with self._lock:
+            if len(self._jobs) >= self._max_jobs:
+                done = [
+                    (jid, j["started_at"])
+                    for jid, j in self._jobs.items()
+                    if j.get("status") in ("completed", "failed")
+                ]
+                done.sort(key=lambda pair: pair[1])
+                for jid, _ in done[: max(1, len(self._jobs) - self._max_jobs + 1)]:
+                    self._jobs.pop(jid, None)
             self._jobs[job_id] = {
                 "job_id": job_id,
                 "request": request,
@@ -557,7 +573,7 @@ class JobManager:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%H:%M:%S")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _geom_json(geometry: Any) -> Optional[str]:

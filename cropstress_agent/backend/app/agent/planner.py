@@ -86,9 +86,24 @@ class Planner:
 
     # ------------------------------------------------------------------ #
 
+    def _extract_fields(self, request: str) -> List[str]:
+        found = [m.group(0).upper() for m in FIELD_RE.finditer(request)]
+        if self.provider is not None:
+            try:
+                avail = [f.id for f in self.provider.list_fields()]
+                req_lower = request.lower()
+                for fid in avail:
+                    if re.search(rf"\b{re.escape(fid)}\b", request, re.IGNORECASE) and fid not in found:
+                        found.append(fid)
+                    elif fid.lower() in req_lower and len(fid) >= 3 and fid not in found:
+                        found.append(fid)
+            except Exception:  # noqa: BLE001
+                pass
+        return found
+
     def plan(self, request: str) -> Plan:
         intent = self.classify(request)
-        fields = [m.group(0).upper() for m in FIELD_RE.finditer(request)]
+        fields = self._extract_fields(request)
         dates = DATE_RE.findall(request)
         plan = self._keyword_plan(request, intent, fields, dates)
 
@@ -175,39 +190,44 @@ class Planner:
                          "Assemble the report.")
             )
         elif intent == "compare_regions":
-            fid = field_id or "R12-06"
-            other = self._opposite_field(fid)
-            steps.append(
-                PlanStep("read_field_timeseries", {"field_id": fid}, f"Series of {fid}.")
-            )
-            steps.append(
-                PlanStep("read_field_timeseries", {"field_id": other}, f"Series of {other}.")
-            )
-            steps.append(
-                PlanStep("compare_temporal_patterns", {"field_id": fid},
-                         "Primary field comparison across dates.")
-            )
+            fid = field_id or self._default_field()
+            other = self._opposite_field(fid) if fid else None
+            if fid:
+                steps.append(
+                    PlanStep("read_field_timeseries", {"field_id": fid}, f"Series of {fid}.")
+                )
+            if other:
+                steps.append(
+                    PlanStep("read_field_timeseries", {"field_id": other}, f"Series of {other}.")
+                )
+            if fid:
+                steps.append(
+                    PlanStep("compare_temporal_patterns", {"field_id": fid},
+                             "Primary field comparison across dates.")
+                )
             steps.append(
                 PlanStep("run_anomaly_detection", {"date": date}, "Detection context.")
             )
-            steps.append(
-                PlanStep("extract_anomaly_regions", {"date": date, "field_id": fid},
-                         f"Regions in {fid}.")
-            )
-            steps.append(
-                PlanStep("extract_anomaly_regions", {"date": date, "field_id": other},
-                         f"Regions in {other}.")
-            )
+            if fid:
+                steps.append(
+                    PlanStep("extract_anomaly_regions", {"date": date, "field_id": fid},
+                             f"Regions in {fid}.")
+                )
+            if other:
+                steps.append(
+                    PlanStep("extract_anomaly_regions", {"date": date, "field_id": other},
+                             f"Regions in {other}.")
+                )
             steps.append(
                 PlanStep("generate_visual_evidence", {"date": date, "field_id": fid},
-                         f"Visual evidence {fid} vs {other}.")
+                         f"Visual evidence {fid or 'scene'} vs {other or 'scene'}.")
             )
             steps.append(
                 PlanStep("generate_investigation_report", {"investigation_id": "$inv"},
                          "Assemble the report.")
             )
         elif intent == "explain_flagged":
-            fid = field_id
+            fid = field_id or self._default_field()
             steps.append(
                 PlanStep("extract_anomaly_regions", {"date": date, "field_id": fid},
                          "Identify the flagged region(s).")
@@ -216,10 +236,11 @@ class Planner:
                 PlanStep("analyze_spatial_neighbors", {"date": date, "field_id": fid},
                          "Neighbourhood context of the flag.")
             )
-            steps.append(
-                PlanStep("read_field_timeseries", {"field_id": fid} if fid else {"field_id": "R12-06"},
-                         "Temporal context.")
-            )
+            if fid:
+                steps.append(
+                    PlanStep("read_field_timeseries", {"field_id": fid},
+                             "Temporal context.")
+                )
             steps.append(
                 PlanStep("generate_visual_evidence", {"date": date, "field_id": fid},
                          "Visual evidence around the region.")
@@ -244,16 +265,18 @@ class Planner:
             )
             notes.append("Memory retrieval step is added natively by the runner.")
         else:  # general_survey
+            fid = field_id or self._default_field()
             steps.append(
                 PlanStep("run_anomaly_detection", {"date": date}, "Scene-wide detection.")
             )
             steps.append(
                 PlanStep("extract_anomaly_regions", {"date": date}, "All regions.")
             )
-            steps.append(
-                PlanStep("get_field_statistics", {"field_id": field_id or "R12-06"},
-                         "Field statistics context.")
-            )
+            if fid:
+                steps.append(
+                    PlanStep("get_field_statistics", {"field_id": fid},
+                             "Field statistics context.")
+                )
             steps.append(
                 PlanStep("generate_visual_evidence", {"date": date}, "Scene evidence.")
             )
@@ -277,9 +300,18 @@ class Planner:
 
     # ------------------------------------------------------------------ #
 
-    def _busiest_field(self) -> str:
+    def _default_field(self) -> Optional[str]:
         if not self.provider:
-            return "R12-06"
+            return None
+        try:
+            fields = self.provider.list_fields()
+            return fields[0].id if fields else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _busiest_field(self) -> Optional[str]:
+        if not self.provider:
+            return None
         try:
             from ..detection.engine import AnomalyEngine
 
@@ -293,36 +325,32 @@ class Planner:
                 return max(counts.items(), key=lambda kv: kv[1])[0]
         except Exception:  # noqa: BLE001
             pass
-        return "R12-06"
+        return self._default_field()
 
-    def _opposite_field(self, field_id: str) -> str:
-        """Crude spatial pairing: same row, other column (east/west contrast)."""
+    def _opposite_field(self, field_id: Optional[str]) -> Optional[str]:
+        """Spatial pairing using field centroids (works for Polygon and MultiPolygon)."""
+        from shapely.geometry import shape as _shape
+
         fields = self.provider.list_fields() if self.provider else []
-        target = None
-        for f in fields:
-            if f.id == field_id:
-                target = f
-                break
-        if target is None or not fields:
-            return "R12-05"
-        cy = sum(c[1] for c in target.geometry["coordinates"][0]) / len(target.geometry["coordinates"][0])
-        same_row = [
-            f for f in fields
-            if abs(
-                sum(c[1] for c in f.geometry["coordinates"][0]) / len(f.geometry["coordinates"][0]) - cy
-            ) < 0.05
-            and f.id != field_id
-        ]
-        if not same_row:
-            return "R12-05"
-        # pick the one farthest east/west depending on target position
-        cx = sum(c[0] for c in target.geometry["coordinates"][0]) / len(target.geometry["coordinates"][0])
-        return sorted(
-            same_row,
-            key=lambda f: abs(
-                sum(c[0] for c in f.geometry["coordinates"][0]) / len(f.geometry["coordinates"][0]) - cx
-            ),
-        )[-1].id
+        if not fields:
+            return None
+        target = next((f for f in fields if f.id == field_id), None)
+        if target is None:
+            return next((f.id for f in fields if f.id != field_id), fields[0].id)
+
+        def _centroid_xy(fld) -> tuple[float, float]:
+            if getattr(fld, "centroid", None) and len(fld.centroid) >= 2:
+                return float(fld.centroid[0]), float(fld.centroid[1])
+            c = _shape(fld.geometry).centroid
+            return float(c.x), float(c.y)
+
+        cx, cy = _centroid_xy(target)
+        others = [f for f in fields if f.id != target.id]
+        if not others:
+            return None
+        same_row = [f for f in others if abs(_centroid_xy(f)[1] - cy) < 0.05]
+        candidates = same_row if same_row else others
+        return max(candidates, key=lambda f: abs(_centroid_xy(f)[0] - cx)).id
 
     # ------------------------------------------------------------------ #
 

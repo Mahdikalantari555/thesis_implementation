@@ -75,13 +75,23 @@ class VisionService:
     # ------------------------------------------------------------------ #
 
     def inspect_bundle(self, bundle_id: str, question: Optional[str] = None) -> Dict[str, Any]:
-        meta_path = self.evidence_dir / bundle_id / "meta.json"
+        if not bundle_id or "/" in bundle_id or "\\" in bundle_id or ".." in bundle_id:
+            return self._empty(f"invalid evidence bundle id: {bundle_id}", "error")
+        base_dir = self.evidence_dir.resolve()
+        bundle_dir = (self.evidence_dir / bundle_id).resolve()
+        try:
+            bundle_dir.relative_to(base_dir)
+        except ValueError:
+            return self._empty(f"invalid evidence bundle path: {bundle_id}", "error")
+        meta_path = bundle_dir / "meta.json"
         if not meta_path.exists():
             return self._empty(f"evidence bundle not found: {bundle_id}", "error")
         meta = json.loads(meta_path.read_text())
         if self.enabled:
             try:
                 obs = self._inspect_with_api(meta, question)
+                if obs.get("source") == "error":
+                    raise LLMError((obs.get("limitations") or ["malformed vision JSON"])[0])
                 obs["source"] = "vision_api"
                 obs["model"] = self.settings.vision_model or self.settings.llm_model
                 return obs
@@ -119,7 +129,7 @@ class VisionService:
                         },
                     }
                 )
-        prompt = structured_prompt(bool(meta.get("synthetic", True))) + (
+        prompt = structured_prompt(bool(meta.get("synthetic", False))) + (
             f"\nQuestion: {question}" if question else ""
         )
         if provider == "gemini":
@@ -166,6 +176,8 @@ class VisionService:
             text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
 
         parsed = _parse_json(text)
+        if not parsed:
+            return self._empty("vision API returned unparseable JSON", "error")
         return _normalize(parsed, source="vision_api")
 
     # ------------------------------------------------------------------ #
@@ -228,7 +240,7 @@ class VisionService:
             [
                 (
                     "Synthetic demonstration imagery: patterns reflect the simulator, not real satellite physics."
-                    if meta.get("synthetic", True)
+                    if meta.get("synthetic", False)
                     else "Real satellite imagery: patterns reflect observations and processing, not diagnosed crop conditions."
                 ),
                 "Visual appearance alone cannot identify a cause (disease, water stress, salinity).",

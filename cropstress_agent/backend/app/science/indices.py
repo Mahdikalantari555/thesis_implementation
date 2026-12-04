@@ -1,4 +1,4 @@
-"""Versioned spectral index registry — the single source of truth.
+"""Versioned spectral & SAR index registry — the single source of truth.
 
 Every index definition carries its formula, required input bands, physical
 assumptions, validity conditions, missing-data behavior, and a version
@@ -6,35 +6,23 @@ identifier. Missing-data behavior is uniform: **NaN in → NaN out**; invalid
 or degenerate observations (NaN inputs, zero denominators) produce NaN,
 never fabricated zeros or sentinel values. Finite results are clipped to
 the definition's mathematical range only (clipping preserves NaN).
-
-NDWI definition (documented choice): the default ``ndwi`` is the
-**McFeeters (1996)** water index ``(GREEN − NIR) / (GREEN + NIR)``. The
-Gao (1996) variant ``(NIR − SWIR1) / (NIR + SWIR1)`` is mathematically
-identical to NDMI and ships separately as ``ndwi_gao`` with that
-equivalence documented, so consumers can cite exactly which definition
-they used.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
 
-REGISTRY_VERSION = "2.0.0"
+REGISTRY_VERSION = "2.1.0"
 EPS = 1e-10
 
 BandDict = Dict[str, np.ndarray]
 
 
 class MissingBandError(KeyError):
-    """Raised when an index's required input band is absent.
-
-    Subclasses ``KeyError`` so existing callers keep their exception type,
-    while making the failure mode explicit: a missing scientific input is an
-    error, never a silent zero substitution.
-    """
+    """Raised when an index's required input band is absent."""
 
     def __init__(self, index_name: str, band_name: str):
         self.index_name = index_name
@@ -70,11 +58,7 @@ class IndexDefinition:
 
 
 def _ratio(num: np.ndarray, den: np.ndarray) -> np.ndarray:
-    """Safe band ratio: NaN wherever the denominator degenerates.
-
-    NaN inputs propagate naturally through the arithmetic; additionally a
-    (near-)zero denominator yields NaN instead of ±inf.
-    """
+    """Safe band ratio: NaN wherever the denominator degenerates."""
     num = np.asarray(num, dtype=np.float64)
     den = np.asarray(den, dtype=np.float64)
     safe = np.where(np.abs(den) > EPS, den, np.nan)
@@ -82,11 +66,8 @@ def _ratio(num: np.ndarray, den: np.ndarray) -> np.ndarray:
         return num / safe
 
 
-# --------------------------------------------------------------------------- #
-# Index implementations
-# --------------------------------------------------------------------------- #
-
 _CALIBRATED = "inputs must be calibrated surface reflectance in [0, 1]"
+_CALIBRATED_SAR = "inputs must be calibrated SAR backscatter in dB"
 
 
 def _ndvi(b: BandDict, p: Dict[str, Any]) -> np.ndarray:
@@ -120,6 +101,14 @@ def _evi(b: BandDict, p: Dict[str, Any]) -> np.ndarray:
 
 def _msi(b: BandDict, p: Dict[str, Any]) -> np.ndarray:
     return _ratio(b["swir1"], b["nir"])
+
+
+def _ndre(b: BandDict, p: Dict[str, Any]) -> np.ndarray:
+    return _ratio(b["nir"] - b["rededge1"], b["nir"] + b["rededge1"])
+
+
+def _vh_vv(b: BandDict, p: Dict[str, Any]) -> np.ndarray:
+    return np.asarray(b["vh"], dtype=np.float64) - np.asarray(b["vv"], dtype=np.float64)
 
 
 REGISTRY: Dict[str, IndexDefinition] = {
@@ -191,12 +180,25 @@ REGISTRY: Dict[str, IndexDefinition] = {
         assumptions=_CALIBRATED + "; moisture stress index — higher means drier canopy",
         fn=_msi,
     ),
+    "ndre": IndexDefinition(
+        name="ndre",
+        version="1.0.0",
+        formula="(NIR - REDEDGE1) / (NIR + REDEDGE1)",
+        required_bands=("nir", "rededge1"),
+        valid_range=(-1.0, 1.0),
+        assumptions=_CALIBRATED + "; S30/Sentinel-2 red-edge chlorophyll sensitivity",
+        fn=_ndre,
+    ),
+    "vh_vv": IndexDefinition(
+        name="vh_vv",
+        version="1.0.0",
+        formula="VH_dB - VV_dB",
+        required_bands=("vv", "vh"),
+        valid_range=(-30.0, 20.0),
+        assumptions=_CALIBRATED_SAR + "; cross-polarization ratio sensitive to canopy structure",
+        fn=_vh_vv,
+    ),
 }
-
-
-# --------------------------------------------------------------------------- #
-# Public API
-# --------------------------------------------------------------------------- #
 
 
 def compute_index_unclipped(
@@ -204,12 +206,6 @@ def compute_index_unclipped(
     bands: BandDict,
     params: Optional[Dict[str, Any]] = None,
 ) -> np.ndarray:
-    """Compute raw index values before registry-range clipping.
-
-    This audit-facing API applies the same band and parameter validation as
-    :func:`compute_index`. It exists so validation can detect calibration or
-    scaling defects that the normal clipped product would otherwise conceal.
-    """
     if name not in REGISTRY:
         raise KeyError(f"Unknown index '{name}'. Available: {sorted(REGISTRY)}")
     definition = REGISTRY[name]
@@ -226,25 +222,16 @@ def compute_index_unclipped(
 
 
 def compute_index(name: str, bands: BandDict, params: Optional[Dict[str, Any]] = None) -> np.ndarray:
-    """Compute and clip an index to its registry definition's valid range.
-
-    Raises ``KeyError`` for an unknown index and :class:`MissingBandError`
-    (also a ``KeyError``) when a required band is absent. NaN semantics per
-    the module docstring. Validation code that must inspect values hidden by
-    clipping uses :func:`compute_index_unclipped` first.
-    """
     out = compute_index_unclipped(name, bands, params=params)
     lo, hi = REGISTRY[name].valid_range
     return np.clip(out, lo, hi)
 
 
 def available_indices() -> list:
-    """Sorted registry names."""
     return sorted(REGISTRY)
 
 
 def index_definitions() -> Dict[str, Dict[str, Any]]:
-    """Full registry metadata (formulas, versions) for provenance records."""
     return {name: d.to_dict() for name, d in sorted(REGISTRY.items())}
 
 
@@ -255,6 +242,5 @@ def required_bands(name: str) -> Tuple[str, ...]:
 
 
 def indices_computable(band_names: Any) -> Dict[str, bool]:
-    """Which registry indices are computable given a set of available bands."""
     have = set(band_names)
     return {name: set(d.required_bands) <= have for name, d in sorted(REGISTRY.items())}

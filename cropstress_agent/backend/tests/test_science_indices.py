@@ -64,13 +64,27 @@ def test_msi_known_value():
     assert out[0] == pytest.approx(0.6, abs=1e-9)
 
 
+def test_ndre_known_value():
+    # (0.5 - 0.3) / (0.5 + 0.3) = 0.25
+    out = compute_index("ndre", _bands(nir=0.5, rededge1=0.3))
+    assert out[0] == pytest.approx(0.25, abs=1e-9)
+
+
+def test_vh_vv_sar_difference_known_value_preserves_zero():
+    out = compute_index("vh_vv", _bands(vh=-15.5, vv=-9.5))
+    assert out[0] == pytest.approx(-6.0, abs=1e-9)
+    # 0.0 dB is a valid measurement, never dropped
+    out_zero = compute_index("vh_vv", _bands(vh=0.0, vv=-5.0))
+    assert out_zero[0] == pytest.approx(5.0, abs=1e-9)
+
+
 # --------------------------------------------------------------------------- #
 # Missing-data behavior: NaN, never fabricated values
 # --------------------------------------------------------------------------- #
 
 def test_nan_input_propagates_to_all_dependent_indices():
-    b = _bands(nir=np.nan, red=0.1, green=0.2, swir1=0.3, blue=0.2)
-    for name in ("ndvi", "savi", "ndmi", "ndwi", "evi", "msi"):
+    b = _bands(nir=np.nan, red=0.1, green=0.2, swir1=0.3, blue=0.2, rededge1=0.2, vv=-10.0, vh=np.nan)
+    for name in ("ndvi", "savi", "ndmi", "ndwi", "evi", "msi", "ndre", "vh_vv"):
         out = compute_index(name, b)
         assert np.isnan(out[0]), name
 
@@ -133,8 +147,9 @@ def test_required_bands_and_computability():
 
 
 def test_registry_version_bumped():
-    assert REGISTRY_VERSION == "2.0.0"
-    assert len(REGISTRY) == 7
+    assert REGISTRY_VERSION == "2.1.0"
+    assert len(REGISTRY) == 9
+    assert {"ndre", "vh_vv"} <= set(REGISTRY)
 
 
 def test_unknown_param_rejected():

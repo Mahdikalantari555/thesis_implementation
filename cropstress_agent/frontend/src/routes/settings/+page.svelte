@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
+  import { refreshHealth } from '$lib/provider';
   import { t, msg as tr, locale, setLocale, dynamicKey, type Locale } from '$lib/i18n';
 
   let settings: any = null;
@@ -21,11 +22,19 @@
     } catch (e: any) { err = e.message; }
   });
 
-  const BOOL_KEYS = new Set(['vision_enabled']);
+  const BOOL_KEYS = new Set(['vision_enabled', 'weather_enabled']);
+  const NUM_KEYS = new Set(['max_agent_steps', 'weather_timeout_s', 'weather_max_age_days']);
   // Runtime key → locale key. Keys are backend identifiers and stay verbatim.
   const LABELS: Record<string, string> = {
     data_provider: 'settings.dataProvider',
     geo_data_engine_root: 'settings.geoRoot',
+    fields_geojson: 'settings.fieldsGeojson',
+    qa_convention: 'settings.qaConvention',
+    qa_filter_mode: 'settings.qaFilterMode',
+    data_product: 'settings.dataProduct',
+    weather_enabled: 'settings.weatherEnabled',
+    weather_timeout_s: 'settings.weatherTimeout',
+    weather_max_age_days: 'settings.weatherMaxAge',
     llm_provider: 'settings.llmProvider',
     llm_base_url: 'settings.llmBaseUrl',
     llm_api_key: 'settings.llmApiKey',
@@ -44,13 +53,18 @@
     try {
       const values: Record<string, any> = {};
       for (const [k, v] of Object.entries(draft)) {
-        values[k] = BOOL_KEYS.has(k) ? !!v : k === 'max_agent_steps' ? Number(v) : v;
+        values[k] = BOOL_KEYS.has(k) ? !!v : NUM_KEYS.has(k) ? Number(v) : v;
       }
       const res = await api.saveSettings(values);
+      const appliedList = Array.isArray(res.applied)
+        ? res.applied
+        : Object.keys(res.applied || {});
       msg =
-        tr('settings.saved', { applied: res.applied.join(', ') || tr('settings.savedNothing') }) +
-        (res.rejected.length ? ` · ${tr('settings.rejected', { keys: res.rejected.join(', ') })}` : '') +
-        ' ' + tr('settings.restart');
+        tr('settings.saved', { applied: appliedList.join(', ') || tr('settings.savedNothing') }) +
+        (res.rejected?.length ? ` · ${tr('settings.rejected', { keys: res.rejected.join(', ') })}` : '');
+      const refreshed = await api.settings();
+      settings = refreshed.settings;
+      await refreshHealth();
     } catch (e: any) { err = e.message; }
   }
 
@@ -113,8 +127,20 @@
               <input id="setting-{key}" type="checkbox" bind:checked={draft[key]} class="accent-accent" />
               {draft[key] ? $t('settings.enabled') : $t('settings.disabledFallback')}
             </label>
-          {:else if key === 'max_agent_steps'}
-            <input id="setting-{key}" class="input w-32 font-mono text-xs" type="number" min="4" max="30" bind:value={draft[key]} />
+          {:else if key === 'data_provider'}
+            <select id="setting-{key}" class="input w-full font-mono text-xs" bind:value={draft[key]}>
+              <option value="geodataengine">{$t('settings.providerGeodataengine')}</option>
+              <option value="mock">{$t('settings.providerMock')}</option>
+            </select>
+          {:else if key === 'qa_filter_mode'}
+            <select id="setting-{key}" class="input w-full font-mono text-xs" bind:value={draft[key]}>
+              <option value="flags_only">{$t('qaModes.flags_only')}</option>
+              <option value="strict_cloud">{$t('qaModes.strict_cloud')}</option>
+              <option value="spatial_outlier_cloud">{$t('qaModes.spatial_outlier_cloud')}</option>
+            </select>
+            <p class="text-[11px] text-dim mt-1">{$t('settings.qaNote')}</p>
+          {:else if NUM_KEYS.has(key)}
+            <input id="setting-{key}" class="input w-32 font-mono text-xs" type="number" min="1" max="365" bind:value={draft[key]} />
           {:else}
             <input id="setting-{key}" class="input w-full font-mono text-xs" bind:value={draft[key]} placeholder={String(settings[key] ?? '')} />
           {/if}

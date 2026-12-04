@@ -5,6 +5,7 @@
   const dispatch = createEventDispatcher();
   export let date = '';
   export let layer = 'ndvi';
+  export let qaMode = '';
   export let fieldsGeo: any = null;
   export let anomaliesGeo: any = null;
   /** WGS84 (EPSG:4326) [west, south, east, north] — never projected metres. */
@@ -108,11 +109,16 @@
     syncBaseline();
   }
 
+  function tileTemplate(lyr: string, d: string): string {
+    if (!d) return BLANK_TILE;
+    return `/api/tiles/${lyr}/${d}/{z}/{x}/{y}.png${qaMode ? `?qa_mode=${encodeURIComponent(qaMode)}` : ''}`;
+  }
+
   /** Second raster layer for before/after NDVI comparison (workspace route). */
   let baselineAdded = false;
   function syncBaseline() {
     if (!map || !baselineDate) return;
-    const tiles = [`/api/tiles/${baselineLayer}/${baselineDate}/{z}/{x}/{y}.png`];
+    const tiles = [tileTemplate(baselineLayer, baselineDate)];
     const src: any = map.getSource('baseline');
     if (!src) {
       map.addSource('baseline', {
@@ -162,7 +168,7 @@
           },
           overlay: {
             type: 'raster',
-            tiles: [date ? `/api/tiles/${layer}/${date}/{z}/{x}/{y}.png` : BLANK_TILE],
+            tiles: [tileTemplate(layer, date)],
             tileSize: 256,
             minzoom: 8,
             maxzoom: 16
@@ -296,12 +302,12 @@
 
   function syncAll() {
     if (!map || !ready) return;
-    const key = `${layer}|${date}`;
+    const key = `${layer}|${date}|${qaMode}`;
     if (key !== lastTileKey) {
       lastTileKey = key;
       const src: any = map.getSource('overlay');
       if (src && layer) {
-        src.setTiles([date ? `/api/tiles/${layer}/${date}/{z}/{x}/{y}.png` : BLANK_TILE]);
+        src.setTiles([tileTemplate(layer, date)]);
       }
     }
     const f: any = map.getSource('fields');
@@ -327,7 +333,7 @@
     }
   }
 
-  $: if (map && ready) syncAll(), date, layer, fieldsGeo, anomaliesGeo, selectedField, $fieldBoundariesVisible;
+  $: if (map && ready) syncAll(), date, layer, qaMode, fieldsGeo, anomaliesGeo, selectedField, $fieldBoundariesVisible;
 
   // Re-frame when the scene extent arrives (async metadata load) or changes.
   $: if (map && ready && (sceneBounds || fieldsGeo || anomaliesGeo)) applyBounds();

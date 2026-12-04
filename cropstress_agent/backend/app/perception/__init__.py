@@ -83,6 +83,31 @@ NDWI_LUT = _linear_ramp(
         (1.0, (20, 110, 70)),
     ]
 )
+NDRE_LUT = _linear_ramp(
+    [
+        (0.0, (90, 24, 69)),
+        (0.3, (214, 110, 68)),
+        (0.55, (240, 210, 100)),
+        (0.75, (110, 190, 95)),
+        (1.0, (16, 105, 65)),
+    ]
+)
+SAR_LUT = _linear_ramp(
+    [
+        (0.0, (15, 23, 42)),
+        (0.35, (56, 89, 140)),
+        (0.65, (160, 196, 226)),
+        (1.0, (248, 250, 252)),
+    ]
+)
+VHVV_LUT = _linear_ramp(
+    [
+        (0.0, (68, 1, 84)),
+        (0.35, (49, 104, 142)),
+        (0.65, (53, 183, 121)),
+        (1.0, (253, 231, 37)),
+    ]
+)
 LST_LUT = _linear_ramp(
     [
         (0.0, (30, 60, 140)),
@@ -141,7 +166,8 @@ def _stretch(
 
 def _to_index(arr: np.ndarray, vmin: float, vmax: float) -> np.ndarray:
     span = max(1e-6, vmax - vmin)
-    idx = np.clip((arr - vmin) / span, 0.0, 1.0)
+    with np.errstate(invalid="ignore"):
+        idx = np.where(np.isfinite(arr), np.clip((arr - vmin) / span, 0.0, 1.0), 0.0)
     return (idx * 255).astype(np.uint8)
 
 
@@ -163,6 +189,31 @@ def _rgb(red: np.ndarray, green: np.ndarray, blue: np.ndarray) -> np.ndarray:
     g = _stretch(green, 2, 98, gamma=0.9)
     b = _stretch(blue, 2, 98, gamma=0.9)
     return np.dstack([r, g, b])
+
+
+def _fmask_rgb(qa_arr: np.ndarray, convention: str) -> np.ndarray:
+    """Color-coded QA / HLS v2.0 Fmask bitmask overlay."""
+    h, w = qa_arr.shape
+    rgb = np.zeros((h, w, 3), dtype=np.uint8)
+    rgb[:] = (22, 101, 52)  # clear = dark emerald
+    finite = np.isfinite(qa_arr)
+    rgb[~finite] = (15, 23, 42)
+    q = np.where(finite, qa_arr, 0).astype(np.int64)
+    if convention == "hls_fmask_v2":
+        from ..science.qa import decode_hls_fmask_v2
+
+        dec = decode_hls_fmask_v2(q)
+        rgb[dec["water"]] = (37, 99, 235)
+        rgb[dec["snow"]] = (125, 211, 252)          # informational ice/bright soil
+        rgb[dec["cloud_adjacent"]] = (250, 204, 21)
+        rgb[dec["cloud_shadow"]] = (147, 51, 234)
+        rgb[dec["cloud"]] = (239, 68, 68)
+        rgb[dec["nodata"]] = (15, 23, 42)
+    else:
+        rgb[q == 1] = (239, 68, 68)
+        rgb[q == 2] = (15, 23, 42)
+        rgb[q == 3] = (37, 99, 235)
+    return rgb
 
 
 # --------------------------------------------------------------------- #
@@ -189,6 +240,7 @@ class EvidenceRenderer:
         date: str,
         field_id: Optional[str] = None,
         max_size: int = 1024,
+        qa_mode: Optional[str] = None,
     ) -> bytes:
         """Render a named map layer to PNG bytes."""
         arrs: Dict[str, np.ndarray] = {}
@@ -215,6 +267,36 @@ class EvidenceRenderer:
             ndwi = self.provider.read_band(date, "ndwi")
             valid = np.isfinite(ndwi)
             rgb = _colormap(_to_index(ndwi, -0.8, 0.8), NDWI_LUT, valid)
+        elif layer == "ndre":
+            ndre = self.provider.read_band(date, "ndre")
+            valid = np.isfinite(ndre)
+            rgb = _colormap(_to_index(ndre, -0.1, 0.8), NDRE_LUT, valid)
+        elif layer == "vv":
+            vv = self.provider.read_band(date, "vv")
+            valid = np.isfinite(vv)
+            rgb = _colormap(_to_index(vv, -22.0, -4.0), SAR_LUT, valid)
+        elif layer == "vh":
+            vh = self.provider.read_band(date, "vh")
+            valid = np.isfinite(vh)
+            rgb = _colormap(_to_index(vh, -28.0, -10.0), SAR_LUT, valid)
+        elif layer == "vh_vv":
+            ratio = self.provider.read_band(date, "vh_vv")
+            valid = np.isfinite(ratio)
+            rgb = _colormap(_to_index(ratio, -14.0, -2.0), VHVV_LUT, valid)
+        elif layer == "s1_rgb":
+            vv = self.provider.read_band(date, "vv")
+            vh = self.provider.read_band(date, "vh")
+            diff = vv - vh
+            r = _to_index(vv, -22.0, -4.0)
+            g = _to_index(vh, -28.0, -10.0)
+            b = _to_index(diff, 2.0, 14.0)
+            rgb = np.dstack([r, g, b])
+            invalid = ~(np.isfinite(vv) & np.isfinite(vh))
+            rgb[invalid] = (10, 14, 20)
+        elif layer == "fmask":
+            qa_arr = self.provider.read_band(date, "qa")
+            qa_meta = self.provider.qa_metadata(date)
+            rgb = _fmask_rgb(qa_arr, str(qa_meta.get("convention", "none")))
         elif layer == "lst":
             lst = self.provider.read_band(date, "lst")
             valid = np.isfinite(lst)
@@ -223,6 +305,10 @@ class EvidenceRenderer:
             rgb = self._anomaly_rgb(date)
         else:
             raise ValueError(f"unknown layer: {layer}")
+
+        if qa_mode in ("strict_cloud", "spatial_outlier_cloud") and layer not in ("fmask", "anomaly"):
+            valid_qa = self.provider.qa_valid_mask(date, qa_filter_mode=qa_mode)
+            rgb[~valid_qa] = (18, 24, 34)
 
         img = Image.fromarray(rgb, "RGB")
         if img.width > max_size or img.height > max_size:
@@ -324,7 +410,7 @@ class EvidenceRenderer:
         regions: Optional[List[AnomalyRegion]] = None,
         compare_date: Optional[str] = None,
         layers: Sequence[str] = ("rgb", "false_color", "ndvi", "anomaly"),
-        synthetic: bool = True,
+        synthetic: bool = False,
     ) -> Dict[str, Any]:
         """Render a multi-panel evidence bundle; returns metadata with paths."""
         bundle_id = f"ev_{uuid.uuid4().hex[:12]}"
@@ -411,6 +497,7 @@ class EvidenceRenderer:
             regions=[region],
             compare_date=compare_date,
             layers=("rgb", "false_color", "ndvi", "anomaly"),
+            synthetic=bool(self.provider.provider_info().synthetic),
         )
 
     def bundle_path(self, bundle_id: str, fname: str) -> Path:

@@ -60,12 +60,26 @@
   {:else if error}
     <div class="panel p-6 border-danger/50 text-danger text-sm">{$t('overview.backendUnreachable', { error })}</div>
   {:else if overview}
+    {#if overview.configured === false}
+      <div class="panel p-5 border-border space-y-2">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 class="text-sm font-semibold">{$t('overview.unconfiguredTitle')}</h2>
+            <p class="text-xs text-dim mt-1">{$t('overview.unconfiguredBody')}</p>
+          </div>
+          <a class="btn-primary text-xs" href="/settings">{$t('overview.openSettings')}</a>
+        </div>
+      </div>
+    {/if}
+
     <!-- KPI cards -->
     <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
       <div class="panel p-4">
         <div class="text-[11px] uppercase tracking-wider text-dim">{$t('overview.scenes')}</div>
         <div class="text-3xl font-semibold mt-1 font-mono">{overview.scenes}</div>
-        <div class="text-[11px] text-dim mt-1">{overview.scene_dates?.[0]} … {overview.scene_dates?.at(-1)}</div>
+        <div class="text-[11px] text-dim mt-1">
+          {overview.scene_dates?.length ? `${overview.scene_dates[0]} … ${overview.scene_dates.at(-1)}` : '—'}
+        </div>
       </div>
       <div class="panel p-4">
         <div class="text-[11px] uppercase tracking-wider text-dim">{$t('overview.fields')}</div>
@@ -91,7 +105,9 @@
         <div class="text-[11px] uppercase tracking-wider text-dim">{$t('overview.provider')}</div>
         <div class="text-2xl font-semibold mt-1 font-mono">{$health?.provider?.name ?? overview.provider?.name ?? '—'}</div>
         <div class="text-[11px] mt-1">
-          {#if $providerProvenance === 'synthetic'}
+          {#if $providerProvenance === 'unconfigured'}
+            <span class="chip bg-panel2 text-dim border border-border">{$t('provenance.unconfiguredBadge')}</span>
+          {:else if $providerProvenance === 'synthetic'}
             <span class="chip bg-warn/10 text-warn border border-warn/30">{$t('provenance.syntheticBadge')}</span>
           {:else if $providerProvenance === 'real'}
             <span class="chip bg-accent/10 text-accent border border-accent/30">{$t('provenance.realBadge')}</span>

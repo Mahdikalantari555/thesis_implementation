@@ -1,6 +1,6 @@
 """Explicit radiometric and thermal calibration.
 
-Rules (openspec change ``scientific-validation-expert-review``):
+Rules (openspec change ``scientific-validation-expert-review`` + ``hls-s1-cropstress-labeling``):
 
 - NoData is converted to NaN **first**, on the raw digital numbers, before
   any scaling — scaling a NoData sentinel would move it out of reach.
@@ -10,12 +10,9 @@ Rules (openspec change ``scientific-validation-expert-review``):
   physically calibrated; a non-unit scale tag on a float source is recorded
   as a validation problem and **not** applied (double-scaling guard).
 - QA/flag bands are never scaled.
-- Landsat Collection 2 Level-2 defaults are provided when the dataset
-  declares the product and no scale/offset metadata exists:
-  surface reflectance ``scale=2.75e-5, offset=-0.2``; surface temperature
-  ``scale=0.00341802, offset=149.0`` (Kelvin).
-- Every read produces a calibration record (parameters applied, nodata
-  handling, unit, problems) suitable for provenance metadata.
+- SAR backscatter (``db``) never drops 0.0 via implicit zero-is-nodata.
+- Uncalibrated or mis-scaled ``lwir11``/thermal arrays (< 150 K) are quarantined
+  to all-NaN with explicit ``quarantined=True`` metadata.
 """
 
 from __future__ import annotations
@@ -26,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 # --------------------------------------------------------------------------- #
-# Constants — Landsat Collection 2 Level-2
+# Constants — Landsat Collection 2 Level-2 / Sentinel-2 / HLS
 # --------------------------------------------------------------------------- #
 
 LANDSAT_C2_SR_SCALE = 0.0000275
@@ -34,18 +31,28 @@ LANDSAT_C2_SR_OFFSET = -0.2
 LANDSAT_C2_ST_SCALE = 0.00341802
 LANDSAT_C2_ST_OFFSET = 149.0
 
-# Sentinel-2 L2A reflectance scaling (no thermal bands in the archive).
 SENTINEL2_L2A_SR_SCALE = 0.0001
 SENTINEL2_L2A_SR_OFFSET = 0.0
 
-# HLS (Harmonized Landsat-Sentinel) L30/S30: surface reflectance 0.0001,
-# surface temperature (lwir11) 0.01 K.
 HLS_SR_SCALE = 0.0001
 HLS_SR_OFFSET = 0.0
 HLS_ST_SCALE = 0.01
 HLS_ST_OFFSET = 0.0
 
-SR_BAND_NAMES: Tuple[str, ...] = ("blue", "green", "red", "nir", "swir1", "swir2")
+LWIR_MIN_VALID_KELVIN = 150.0
+
+SR_BAND_NAMES: Tuple[str, ...] = (
+    "blue",
+    "green",
+    "red",
+    "nir",
+    "nir_narrow",
+    "rededge1",
+    "rededge2",
+    "rededge3",
+    "swir1",
+    "swir2",
+)
 ST_BAND_NAMES: Tuple[str, ...] = ("lst", "thermal", "st", "st_b10", "temperature", "lwir11")
 
 # --------------------------------------------------------------------------- #
@@ -64,6 +71,10 @@ UNIT_ALIASES: Dict[str, str] = {
     "k": "kelvin",
     "st": "kelvin",
     "celsius": "celsius",
+    "db": "db",
+    "backscatter": "db",
+    "sigma0": "db",
+    "gamma0": "db",
     "flag": "flag",
     "flags": "flag",
     "qa": "flag",
@@ -81,6 +92,7 @@ VALID_RANGES: Dict[str, Optional[Tuple[float, float]]] = {
     "index": (-1.5, 2.5),
     "kelvin": (150.0, 400.0),
     "celsius": (-80.0, 80.0),
+    "db": (-50.0, 20.0),
     "flag": None,
     "unitless": None,
 }
@@ -93,15 +105,9 @@ def normalize_unit(unit: Optional[str]) -> str:
 
 
 def landsat_c2_defaults(band_name: str, unit: Optional[str] = None) -> Optional[Tuple[float, float]]:
-    """Collection 2 scale/offset defaults for a band, or None.
-
-    Only used when the dataset declares ``landsat_c2_level2`` and the band
-    carries no explicit scale/offset metadata.
-    """
+    """Collection 2 scale/offset defaults for a band, or None."""
     name = band_name.strip().lower()
     canonical = normalize_unit(unit)
-    # Band name wins over the generic unit: an ST-named band (lst/lwir11)
-    # is never silently scaled as reflectance.
     if name in ST_BAND_NAMES or canonical == "kelvin":
         return (LANDSAT_C2_ST_SCALE, LANDSAT_C2_ST_OFFSET)
     if name in SR_BAND_NAMES or canonical == "reflectance":
@@ -112,26 +118,13 @@ def landsat_c2_defaults(band_name: str, unit: Optional[str] = None) -> Optional[
 def product_defaults(
     product: Optional[str], band_name: str, unit: Optional[str] = None
 ) -> Optional[Tuple[float, float]]:
-    """Scale/offset defaults by declared product, or None.
-
-    Covers the products the GeoDataEngine archive can contain:
-
-    - ``landsat_c2_level2``  — Collection 2 SR/ST constants;
-    - ``sentinel2_l2a``      — reflectance 0.0001 (no thermal);
-    - ``hls`` / ``hls_l30`` / ``hls_s30`` — reflectance 0.0001,
-      ``lwir11``/thermal 0.01 K.
-
-    Only applied when a band carries no explicit scale/offset metadata
-    (same once-only rules as :func:`landsat_c2_defaults`).
-    """
+    """Scale/offset defaults by declared product, or None."""
     prod = (product or "").strip().lower()
     if prod == "landsat_c2_level2":
         return landsat_c2_defaults(band_name, unit)
     name = band_name.strip().lower()
     canonical = normalize_unit(unit)
     if prod == "sentinel2_l2a":
-        # Band name wins over the generic unit: an ST-named band is never
-        # silently scaled as reflectance (Sentinel-2 L2A has no thermal).
         if name in ST_BAND_NAMES or canonical == "kelvin":
             return None
         if name in SR_BAND_NAMES or canonical == "reflectance":
@@ -142,6 +135,8 @@ def product_defaults(
             return (HLS_ST_SCALE, HLS_ST_OFFSET)
         if name in SR_BAND_NAMES or canonical == "reflectance":
             return (HLS_SR_SCALE, HLS_SR_OFFSET)
+        return None
+    if prod in ("sentinel1_grd", "s1", "s1_grd"):
         return None
     return None
 
@@ -174,34 +169,13 @@ def apply_calibration(
     nodata: Optional[float] = None,
     source_dtype: Optional[str] = None,
     unit: Optional[str] = None,
+    band_name: Optional[str] = None,
     calibrated_on_disk: Optional[bool] = None,
     zero_is_nodata: Optional[bool] = None,
     validate: bool = True,
+    quarantine_invalid_thermal: bool = True,
 ) -> CalibrationResult:
-    """Calibrate a raw band array with explicit, recorded decisions.
-
-    Parameters
-    ----------
-    raw:
-        Array as stored on disk (integer DN or float physical values).
-    scale, offset:
-        From band metadata (tags/manifest) or product defaults.
-    nodata:
-        Explicit NoData sentinel (compared on raw DN values).
-    source_dtype:
-        Dtype string of the stored array (overrides inference from ``raw``).
-    unit:
-        Source unit string; normalized via :func:`normalize_unit`.
-    calibrated_on_disk:
-        ``False`` forces scale/offset application even for float sources;
-        ``True`` forbids it; ``None`` uses the integer-source rule.
-    zero_is_nodata:
-        ``None`` keeps the repository convention: for integer sources with a
-        physical unit (not flags) and no explicit nodata, DN 0 is treated as
-        NoData. Set explicitly to override.
-    validate:
-        Run the physical-range validation for the unit.
-    """
+    """Calibrate a raw band array with explicit, recorded decisions."""
     raw_arr = np.asarray(raw)
     canonical_unit = normalize_unit(unit)
     problems: List[str] = []
@@ -212,7 +186,7 @@ def apply_calibration(
     # 1) NoData -> NaN, on raw DN values, before scaling.
     nodata_value: Optional[float] = nodata
     implicit_zero = False
-    if nodata_value is None and integer_source and canonical_unit not in ("flag", "unitless"):
+    if nodata_value is None and integer_source and canonical_unit not in ("flag", "unitless", "db"):
         if zero_is_nodata is None:
             finite_min = float(np.nanmin(arr)) if arr.size else 0.0
             implicit_zero = finite_min >= 0.0
@@ -237,13 +211,22 @@ def apply_calibration(
             scale_applied = True
         else:
             problems.append("scale_offset_not_applied_float_source_double_scaling_guard")
-    elif canonical_unit == "flag":
-        pass
-    # scale == 1 and offset == 0 -> nothing to apply.
 
-    # 3) Physical-range validation (records problems; never alters values).
+    # 3) Thermal quarantine: mis-scaled or uncalibrated lwir11 (< 150 K) must not pass as LST.
+    quarantined = False
+    quarantine_reason: Optional[str] = None
+    bname = (band_name or "").strip().lower()
+    if quarantine_invalid_thermal and (bname in ST_BAND_NAMES or canonical_unit == "kelvin"):
+        finite_t = arr[np.isfinite(arr)]
+        if finite_t.size and float(np.median(finite_t)) < LWIR_MIN_VALID_KELVIN:
+            quarantined = True
+            quarantine_reason = "uncalibrated_lwir11_quarantined_below_150K"
+            problems.append(quarantine_reason)
+            arr = np.full(arr.shape, np.nan, dtype=np.float64)
+
+    # 4) Physical-range validation (records problems; never alters non-quarantined values).
     out_of_range_fraction = None
-    if validate:
+    if validate and not quarantined:
         bounds = VALID_RANGES.get(canonical_unit)
         if bounds is not None and arr.size:
             finite = arr[np.isfinite(arr)]
@@ -258,14 +241,20 @@ def apply_calibration(
 
     n_total = int(arr.size)
     n_nan = int(np.count_nonzero(~np.isfinite(arr)))
+    effective_scale = float(scale) if scale_applied else 1.0
+    effective_offset = float(offset) if scale_applied else 0.0
     record: Dict[str, Any] = {
         "unit": canonical_unit,
         "source_dtype": str(source_dtype or raw_arr.dtype),
-        "scale": float(scale),
-        "offset": float(offset),
+        "scale": effective_scale,
+        "offset": effective_offset,
+        "declared_scale": float(scale),
+        "declared_offset": float(offset),
         "scale_applied": bool(scale_applied),
         "nodata": None if nodata_value is None else float(nodata_value),
         "implicit_zero_nodata": bool(implicit_zero),
+        "quarantined": bool(quarantined),
+        "quarantine_reason": quarantine_reason,
         "n_pixels": n_total,
         "n_invalid": n_nan,
         "out_of_range_fraction": (

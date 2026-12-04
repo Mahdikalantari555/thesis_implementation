@@ -1,12 +1,16 @@
 import { derived, writable } from 'svelte/store';
 
-export type ProviderProvenance = 'synthetic' | 'real' | 'unknown';
+export type ProviderProvenance = 'unconfigured' | 'synthetic' | 'real' | 'unknown';
 
 export interface HealthState {
   status?: string;
+  qa_filter_mode?: string;
   provider?: {
     name?: string;
     synthetic?: boolean;
+    configured?: boolean;
+    scenes?: number;
+    fields?: number;
     [key: string]: unknown;
   };
   llm?: {
@@ -30,10 +34,16 @@ export const health = writable<HealthState | null>(null);
 export const providerProvenance = derived<typeof health, ProviderProvenance>(
   health,
   ($health) => {
+    if ($health?.provider?.configured === false) return 'unconfigured';
     if ($health?.provider?.synthetic === true) return 'synthetic';
     if ($health?.provider?.synthetic === false) return 'real';
     return 'unknown';
   }
+);
+
+export const isProviderConfigured = derived<typeof health, boolean>(
+  health,
+  ($health) => $health?.provider?.configured !== false
 );
 
 let inFlight: Promise<HealthState> | null = null;
