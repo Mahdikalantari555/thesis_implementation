@@ -1,5 +1,5 @@
 // Typed API client for the CropStress Agent backend.
-// All calls are same-origin (vite proxy → 127.0.0.1:8000).
+// All calls are same-origin (vite proxy -> 127.0.0.1:8000).
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -20,8 +20,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => req<any>('/api/health'),
   overview: () => req<any>('/api/overview'),
-  fields: () => req<{ fields: any[]; count: number }>('/api/fields'),
-  scenes: () => req<{ scenes: any[]; count: number }>('/api/scenes'),
+  fields: () => req<{ fields: any[]; count: number; configured?: boolean }>('/api/fields'),
+  scenes: () => req<{ scenes: any[]; count: number; configured?: boolean }>('/api/scenes'),
   anomalies: (params: { date?: string; field_id?: string; min_confidence?: number } = {}) => {
     const q = new URLSearchParams();
     if (params.date) q.set('date', params.date);
@@ -30,8 +30,8 @@ export const api = {
     return req<{ anomalies: any[]; count: number; engine: any }>(`/api/anomalies?${q}`);
   },
   tracks: () => req<{ tracks: any[]; count: number }>('/api/anomaly-tracks'),
-  inspect: (date: string, lon: number, lat: number) =>
-    req<any>(`/api/inspect?date=${date}&lon=${lon}&lat=${lat}`),
+  inspect: (date: string, lon: number, lat: number, params: { blind?: boolean; qa_mode?: string } = {}) =>
+    req<any>(`/api/inspect?${qs({ date, lon, lat, ...params })}`),
   detectionRun: (date?: string) =>
     req<any>('/api/detection/run', { method: 'POST', body: JSON.stringify(date ? { date } : {}) }),
   investigate: (request: string, background = true) =>
@@ -60,8 +60,8 @@ export const api = {
   testLlm: (values: Record<string, any> = {}) =>
     req<any>('/api/settings/test-llm', { method: 'POST', body: JSON.stringify({ values }) }),
   evidenceMeta: (id: string) => req<any>(`/api/evidence/${id}`),
-  tileUrl: (layer: string, date: string, z: number, x: number, y: number) =>
-    `/api/tiles/${layer}/${date}/${z}/${x}/${y}.png`,
+  tileUrl: (layer: string, date: string, z: number, x: number, y: number, qaMode?: string) =>
+    `/api/tiles/${layer}/${date}/${z}/${x}/${y}.png${qaMode ? `?qa_mode=${encodeURIComponent(qaMode)}` : ''}`,
   evidenceFile: (bundle: string, file: string) => `/api/evidence/${bundle}/${file}`,
   exportUrl: (id: string, fmt: 'json' | 'md') => `/api/investigations/${id}/export/${fmt}`,
 
@@ -69,11 +69,20 @@ export const api = {
   pixelHistory: (params: {
     lon: number; lat: number; variables?: string; date_from?: string; date_to?: string;
     include_weather?: boolean; include_detection?: boolean; weather_windows?: string;
+    blind?: boolean; qa_mode?: string;
   }) => req<any>(`/api/inspect/pixel/history?${qs(params)}`),
   fieldHistory: (params: {
     field_id: string; variables?: string; date_from?: string; date_to?: string;
     include_weather?: boolean; include_detection?: boolean; weather_windows?: string;
+    blind?: boolean; qa_mode?: string;
   }) => req<any>(`/api/inspect/field/history?${qs(params)}`),
+  fieldTimeseries: (fieldId: string, params: {
+    date_from?: string; date_to?: string; blind?: boolean; qa_mode?: string;
+  } = {}) => req<any>(`/api/fields/${encodeURIComponent(fieldId)}/timeseries?${qs(params)}`),
+  extractCycles: (params: { field_id: string; crop?: string; qa_mode?: string }) =>
+    req<any>(`/api/cycles/extract?${qs(params)}`),
+  qaAblation: (params: { crop?: string; field_id?: string } = {}) =>
+    req<any>(`/api/qa/ablation?${qs(params)}`),
   weatherAtDate: (params: {
     date: string; lon?: number; lat?: number; field_id?: string; windows?: string;
   }) => req<any>(`/api/weather/at-date?${qs(params)}`),
@@ -101,6 +110,7 @@ export const api = {
   exportPixels: (params: {
     date: string; field_id?: string; scope?: string; max_pixels?: number;
     include_detection?: boolean; include_unannotated?: boolean; valid_only?: boolean;
+    qa_mode?: string;
   }) => req<any>(`/api/export/pixels?${qs(params)}`)
 };
 

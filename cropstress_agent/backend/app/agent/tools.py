@@ -220,21 +220,37 @@ def build_registry(ctx: Any) -> ToolRegistry:
                  if (a.date_from is None or d >= a.date_from)
                  and (a.date_to is None or d <= a.date_to)]
         rows = []
+        n_ok = 0
         for d in dates:
             try:
-                ndvi = ctx.engine.field_band_stats(d, a.field_id, "ndvi")
-                ndmi = ctx.engine.field_band_stats(d, a.field_id, "ndmi")
-                row = {"date": d}
-                row.update({f"ndvi_{k}": v for k, v in ndvi.items()})
-                row.update({f"ndmi_{k}": v for k, v in ndmi.items()})
-                rows.append(row)
+                if ctx.provider.has_band(d, "ndvi") and ctx.provider.has_band(d, "ndmi"):
+                    ndvi = ctx.engine.field_band_stats(d, a.field_id, "ndvi")
+                    ndmi = ctx.engine.field_band_stats(d, a.field_id, "ndmi")
+                    row = {"date": d}
+                    row.update({f"ndvi_{k}": v for k, v in ndvi.items()})
+                    row.update({f"ndmi_{k}": v for k, v in ndmi.items()})
+                    rows.append(row)
+                    n_ok += 1
+                elif ctx.provider.has_band(d, "vv"):
+                    vv = ctx.engine.field_band_stats(d, a.field_id, "vv")
+                    rows.append({"date": d, **{f"vv_{k}": v for k, v in vv.items()}})
+                    n_ok += 1
+                else:
+                    rows.append({"date": d, "error": "neither optical indices nor SAR vv available"})
             except Exception as exc:  # noqa: BLE001
                 rows.append({"date": d, "error": str(exc)})
+        if dates and n_ok == 0:
+            return {
+                "ok": False,
+                "error": f"all {len(dates)} scene(s) failed statistics lookup for {a.field_id}",
+                "field": field.to_dict(),
+                "statistics": rows,
+            }
         return {"field": field.to_dict(), "statistics": rows}
 
     reg.register(ToolSpec(
         "get_field_statistics",
-        "Robust per-field statistics (median, MAD, quantiles) of NDVI/NDMI for each date in a range.",
+        "Robust per-field statistics (median, MAD, quantiles) of NDVI/NDMI or SAR VV for each date in a range.",
         FieldDatesInput, _field_stats,
     ))
 
@@ -251,31 +267,47 @@ def build_registry(ctx: Any) -> ToolRegistry:
 
     # 6 -------------------------------------------------------------- #
     def _indices(a: SceneDateInput) -> Dict[str, Any]:
-        out = {"date": a.date, "indices": {}}
-        for name in ("ndvi", "ndmi"):
+        import numpy as np
+
+        out: Dict[str, Any] = {"date": a.date, "indices": {}}
+        for name in ("ndvi", "ndmi", "ndre", "vv", "vh", "vh_vv"):
+            if not ctx.provider.has_band(a.date, name):
+                continue
             arr = ctx.provider.read_band(a.date, name)
-            import numpy as np
             v = arr[np.isfinite(arr)]
-            out["indices"][name] = {
-                "min": float(np.percentile(v, 1)),
-                "median": float(np.median(v)),
-                "p90": float(np.percentile(v, 90)),
-                "max": float(np.percentile(v, 99)),
-            }
+            if v.size == 0:
+                out["indices"][name] = {"min": None, "median": None, "p90": None, "max": None, "n": 0}
+            else:
+                out["indices"][name] = {
+                    "min": float(np.percentile(v, 1)),
+                    "median": float(np.median(v)),
+                    "p90": float(np.percentile(v, 90)),
+                    "max": float(np.percentile(v, 99)),
+                    "n": int(v.size),
+                }
         if ctx.provider.has_band(a.date, "lst"):
-            import numpy as np
-            arr = ctx.provider.read_band(a.date, "lst")
+            rec: Dict[str, Any] = {}
+            arr = ctx.provider.read_band(a.date, "lst", record=rec)
             v = arr[np.isfinite(arr)]
-            out["indices"]["lst"] = {
-                "min_k": float(np.percentile(v, 1)),
-                "median_k": float(np.median(v)),
-                "max_k": float(np.percentile(v, 99)),
-            }
+            if rec.get("quarantined") or v.size == 0:
+                out["indices"]["lst"] = {
+                    "min_k": None,
+                    "median_k": None,
+                    "max_k": None,
+                    "quarantined": bool(rec.get("quarantined")),
+                    "quarantine_reason": rec.get("quarantine_reason"),
+                }
+            else:
+                out["indices"]["lst"] = {
+                    "min_k": float(np.percentile(v, 1)),
+                    "median_k": float(np.median(v)),
+                    "max_k": float(np.percentile(v, 99)),
+                }
         return out
 
     reg.register(ToolSpec(
         "compute_vegetation_indices",
-        "Scene-level robust summaries of vegetation/stress indices (NDVI, NDMI, optional LST).",
+        "Scene-level robust summaries of vegetation/stress indices (NDVI, NDMI, optional LST/SAR).",
         SceneDateInput, _indices,
     ))
 

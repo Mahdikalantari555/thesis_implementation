@@ -215,7 +215,7 @@ class ReportGenerator:
         # Honest provenance: the synthetic flag comes from the persisted
         # investigation record (which reflects the provider at run time) —
         # never hardcoded.
-        synthetic = bool(inv.get("synthetic", True))
+        synthetic = bool(inv.get("synthetic", False))
         dataset_prov = inv.get("dataset") or {}
         report: Dict[str, Any] = {
             "id": investigation_id,
@@ -367,7 +367,7 @@ class ReportGenerator:
         type_str = ", ".join(f"{v}× {k}" for k, v in sorted(types.items())) or "none"
         fields = ", ".join(report.get("fields") or []) or "scene-wide"
         data_clause = (
-            "on synthetic demo data" if report.get("synthetic", True) else "on the recorded observation data"
+            "on synthetic demo data" if report.get("synthetic", False) else "on the recorded observation data"
         )
         return (
             f"Surveyed {len(report.get('dates') or [])} acquisition(s) over {fields} and "
@@ -388,7 +388,7 @@ class ReportGenerator:
         }
         data_sentence = (
             "This is synthetic demo data."
-            if report.get("synthetic", True)
+            if report.get("synthetic", False)
             else "This is real observation data; findings are statistical deviations, not diagnosed causes."
         )
         resp = self.llm.chat(
@@ -459,13 +459,25 @@ class ReportGenerator:
         A("")
         regions = report.get("regions") or []
         if regions:
+            import math as _math
+
+            def _num(v: Any, spec: str) -> str:
+                if v is None:
+                    return "absent"
+                try:
+                    fv = float(v)
+                    return f"{fv:{spec}}" if _math.isfinite(fv) else "absent"
+                except (TypeError, ValueError):
+                    return "absent"
+
             A("| ID | Date | Field | Type | Score | Confidence | Persistence | Area (ha) |")
             A("|---|---|---|---|---|---|---|---|")
             for r in regions:
                 A(
                     f"| {r.get('id')} | {r.get('date')} | {r.get('field_id') or '-'} | "
-                    f"{r.get('anomaly_type')} | {r.get('score'):.3f} | {r.get('confidence'):.2f} | "
-                    f"{r.get('persistence'):.2f} | {r.get('area_ha'):.1f} |"
+                    f"{r.get('anomaly_type')} | {_num(r.get('score'), '.3f')} | "
+                    f"{_num(r.get('confidence'), '.2f')} | {_num(r.get('persistence'), '.2f')} | "
+                    f"{_num(r.get('area_ha'), '.1f')} |"
                 )
         else:
             A("_No anomaly regions recorded._")

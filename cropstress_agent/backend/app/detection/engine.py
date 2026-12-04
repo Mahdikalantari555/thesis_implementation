@@ -13,7 +13,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -21,11 +21,11 @@ import numpy as np
 
 from ..logging_conf import get_logger
 from ..providers.base import GeoDataProvider, ProviderError
+from ..providers.models import parse_acquisition_date
 from . import methods as M
 from .models import (
     AnomalyRegion,
     DetectionResult,
-    METHOD_NAMES,
     NDVI_TREND_DEVIATION,
     PatchFeatures,
     TREND_SELECTION_DISCLOSURE,
@@ -33,11 +33,6 @@ from .models import (
 
 log = get_logger("detection")
 
-# Detection hyper-parameters (tuned for the synthetic demo; exposed for tests)
-# mode -> (rank_floor, min_agreement): a patch must rank above the floor in at
-# least min_agreement methods. Agreement voting is used instead of a hard
-# mean-rank cut because temporal/spatial/spectral methods measure different
-# properties and dilute each other in a plain average.
 MODE_THRESHOLDS = {
     "ensemble": (0.97, 3),
     "spectral": (0.97, 2),
@@ -45,30 +40,39 @@ MODE_THRESHOLDS = {
     "spatial": (0.985, 1),
 }
 RANK_FLOOR_HIGH = 0.97
-Z_GATE = 4.5            # minimum robust field-normalized z (magnitude gate)
-TEMPORAL_FLOOR = 0.975  # decisive temporal-deviation rank
-SPATIAL_FLOOR = 0.975   # decisive spatial-deviation rank
+Z_GATE = 4.5
+TEMPORAL_FLOOR = 0.975
+SPATIAL_FLOOR = 0.975
 MIN_PATCHES = 3
 MIN_VALID_FRAC = 0.9
 MIN_QA_FRAC = 1.0
-# Patches must be fully inside a field: field-edge mixtures are excluded
-# because they blend field and background spectra (not crop anomalies).
 MIN_FIELD_FRAC = 0.95
 PATCH_SIZE = 8
 IOU_MATCH = 0.18
 UNCERTAIN_CONF = 0.42
 PERSISTENT_THR = 0.75
-DETECTION_CACHE_VERSION = "causal-qa-v2"
+DETECTION_CACHE_VERSION = "causal-qa-v3"
 
-FEATURE_ORDER = ("red", "green", "blue", "nir", "swir1", "swir2", "ndvi", "ndmi", "lst")
+FEATURE_ORDER = (
+    "red",
+    "green",
+    "blue",
+    "nir",
+    "nir_narrow",
+    "rededge1",
+    "swir1",
+    "swir2",
+    "ndvi",
+    "ndmi",
+    "ndre",
+    "lst",
+)
 SPECTRAL_METHODS = ("robust_zscore", "isolation_forest", "local_outlier_factor", "robust_mahalanobis")
 
 
-# --------------------------------------------------------------------------- #
-# Helpers
-# --------------------------------------------------------------------------- #
-def _doy(date_str: str) -> int:
-    return datetime.strptime(date_str, "%Y-%m-%d").timetuple().tm_yday
+def _doy(scene_key: str) -> int:
+    date_part = parse_acquisition_date(scene_key) or scene_key[:10]
+    return datetime.strptime(date_part, "%Y-%m-%d").timetuple().tm_yday
 
 
 def _geojson_area_ha(geom: Dict[str, Any]) -> float:
@@ -76,7 +80,7 @@ def _geojson_area_ha(geom: Dict[str, Any]) -> float:
 
     shp = shape(geom)
     cy = shp.centroid.y
-    m_per_deg2 = (111_320.0 ** 2) * max(0.05, float(np.cos(np.deg2rad(cy))))
+    m_per_deg2 = (111_320.0 ** 2) * max(1e-6, abs(float(np.cos(np.deg2rad(cy)))))
     return abs(shp.area) * m_per_deg2 / 10_000.0
 
 
@@ -95,12 +99,12 @@ def _iou(g1: Dict[str, Any], g2: Dict[str, Any]) -> float:
 @dataclass
 class _TemporalContext:
     dates: List[str]
-    valid_dates: np.ndarray          # (D,) bool; true only for QA-clear scenes
-    date_quality: List[Dict[str, Any]]  # provider QA records, incl. unknown/flagged
-    ndvi_series: np.ndarray          # (D, P)
-    z: np.ndarray                    # (D, P), NaN where the causal score is absent
-    history_n: np.ndarray            # (D, P) finite past observations in each baseline
-    slopes: np.ndarray               # (P,) retrospective trend; disclosure added to reports
+    valid_dates: np.ndarray
+    date_quality: List[Dict[str, Any]]
+    ndvi_series: np.ndarray
+    z: np.ndarray
+    history_n: np.ndarray
+    slopes: np.ndarray
 
 
 class AnomalyEngine:
@@ -126,36 +130,63 @@ class AnomalyEngine:
         self._warmed = False
         self._field_ids_cache: Dict[str, np.ndarray] = {}
 
+    def _optical_scene_dates(self) -> List[str]:
+        """Return optical scene keys that expose NDVI or red+nir."""
+        out: List[str] = []
+        for s in self.provider.list_scenes():
+            if s.raster is None:
+                continue
+            if "ndvi" in s.bands or ("red" in s.bands and "nir" in s.bands):
+                out.append(s.date)
+        return out
+
     # ------------------------------------------------------------------ #
     # Scene arrays / patch features
     # ------------------------------------------------------------------ #
     def _scene_arrays(self, date: str) -> Dict[str, np.ndarray]:
         scene = self.provider.get_scene(date)
         out: Dict[str, np.ndarray] = {}
-        for band in ("red", "green", "blue", "nir", "swir1", "swir2", "lst"):
+        for band in ("red", "green", "blue", "nir", "nir_narrow", "rededge1", "swir1", "swir2", "lst"):
             if band in scene.bands:
-                out[band] = self.provider.read_band(date, band)
-        # Derived indices — computed locally when the file is absent.
+                rec: Dict[str, Any] = {}
+                arr = self.provider.read_band(date, band, record=rec)
+                # Exclude quarantined thermal arrays (e.g. mis-scaled lwir11 < 150 K)
+                if band == "lst" and rec.get("quarantined"):
+                    continue
+                if np.isfinite(arr).any():
+                    out[band] = arr
         if "ndvi" in scene.bands:
             out["ndvi"] = self.provider.read_band(date, "ndvi")
         elif "nir" in out and "red" in out:
             denom = out["nir"] + out["red"]
-            out["ndvi"] = np.where(np.abs(denom) > 1e-6, (out["nir"] - out["red"]) / denom, np.nan)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                out["ndvi"] = np.where(np.abs(denom) > 1e-6, (out["nir"] - out["red"]) / denom, np.nan)
         if "ndmi" in scene.bands:
             out["ndmi"] = self.provider.read_band(date, "ndmi")
         elif "nir" in out and "swir1" in out:
             denom = out["nir"] + out["swir1"]
-            out["ndmi"] = np.where(np.abs(denom) > 1e-6, (out["nir"] - out["swir1"]) / denom, np.nan)
-        # Quality mask: provider-decoded QA validity (convention-aware —
-        # Landsat C2 QA_PIXEL is a bitmask, the demo band is categorical; the
-        # engine must never assume one convention for the other).
-        clear = self.provider.qa_valid_mask(date)
-        water = self.provider.qa_water_mask(date)
-        if "ndvi" in out and clear.shape != out["ndvi"].shape:  # defensive
-            clear = np.ones_like(out["ndvi"], dtype=bool)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                out["ndmi"] = np.where(np.abs(denom) > 1e-6, (out["nir"] - out["swir1"]) / denom, np.nan)
+        if "ndre" in scene.bands:
+            out["ndre"] = self.provider.read_band(date, "ndre")
+
+        clear = None
+        water = None
+        try:
+            clear = self.provider.qa_valid_mask(date)
+            water = self.provider.qa_water_mask(date)
+        except Exception as exc:
+            log.warning("QA mask unreadable for %s (%s); treating patches as invalid QA", date, exc)
+            if "ndvi" in out:
+                clear = np.zeros_like(out["ndvi"], dtype=bool)
+                water = np.zeros_like(out["ndvi"], dtype=bool)
+        if "ndvi" in out and clear is not None and clear.shape != out["ndvi"].shape:
+            clear = np.zeros_like(out["ndvi"], dtype=bool)
             water = np.zeros_like(clear, dtype=bool)
-        out["_clear"] = clear
-        out["_water"] = water
+        if clear is not None:
+            out["_clear"] = clear
+        if water is not None:
+            out["_water"] = water
         return out
 
     def patch_features(self, date: str, field_id: Optional[str] = None) -> PatchFeatures:
@@ -172,7 +203,7 @@ class AnomalyEngine:
         hr, wr = h // ps, w // ps
 
         clear = arrays.get("_clear")
-        qa_frac = M.block_reduce(clear.astype(np.float64), ps, np.nanmean)[0] if clear is not None else np.ones(hr * wr)
+        qa_frac = M.block_reduce(clear.astype(np.float64), ps, np.nanmean)[0] if clear is not None else np.zeros(hr * wr)
 
         feat_names: List[str] = []
         cols: List[np.ndarray] = []
@@ -191,8 +222,6 @@ class AnomalyEngine:
         if ndvi_frac is not None:
             valid &= ndvi_frac >= MIN_VALID_FRAC
         valid &= qa_frac >= MIN_QA_FRAC
-        # Restrict detection to interior agricultural patches (>=75% field
-        # cover) — field-edge mixtures are excluded on purpose.
         fmask = self.provider.field_mask(date)
         field_frac = M.block_reduce((fmask > 0).astype(np.float64), ps, np.nanmean)[0]
         in_field = field_frac >= MIN_FIELD_FRAC
@@ -211,7 +240,6 @@ class AnomalyEngine:
             field_id=field_id,
         )
         if field_id:
-            # additionally restrict to one field
             idx = None
             for i, f in enumerate(self.provider.list_fields()):
                 if f.id == field_id:
@@ -219,8 +247,6 @@ class AnomalyEngine:
                     break
             if idx is None:
                 raise KeyError(f"Unknown field id: {field_id}")
-            field_patch = field_frac >= 0.5  # majority field pixels
-            # majority of patch pixels belong to this field
             fmask2 = (fmask == idx).astype(np.float64)
             own = M.block_reduce(fmask2, ps, np.nanmean)[0] >= 0.5
             feats.valid = feats.valid & own
@@ -232,34 +258,37 @@ class AnomalyEngine:
         return feats
 
     # ------------------------------------------------------------------ #
-    # Temporal context (all dates)
+    # Temporal context
     # ------------------------------------------------------------------ #
     def temporal_context(self) -> _TemporalContext:
         with self._lock:
             if self._temporal is not None:
                 return self._temporal
-        scenes = self.provider.list_scenes()
-        dates = [s.date for s in scenes]
+        dates = self._optical_scene_dates()
         if not dates:
-            raise ProviderError("No scenes available for temporal analysis")
+            raise ProviderError("No optical scenes available for temporal analysis")
         first = self.patch_features(dates[0])
         p = first.n_patches
         series = np.full((len(dates), p), np.nan)
         valid_dates = np.zeros(len(dates), dtype=bool)
         date_quality: List[Dict[str, Any]] = []
         for i, d in enumerate(dates):
-            f = self.patch_features(d)
-            if f.n_patches != p:
-                raise ProviderError(
-                    f"Scene {d} patch grid {f.grid_shape} differs from {first.grid_shape}; "
-                    "temporal analysis requires aligned scenes."
-                )
-            ndvi_idx = f.feature_names.index("ndvi") if "ndvi" in f.feature_names else None
-            if ndvi_idx is not None:
-                series[i] = f.X[:, ndvi_idx]
+            try:
+                f = self.patch_features(d)
+                if f.n_patches != p:
+                    raise ProviderError(
+                        f"Scene {d} patch grid {f.grid_shape} differs from {first.grid_shape}; "
+                        "temporal analysis requires aligned scenes."
+                    )
+                ndvi_idx = f.feature_names.index("ndvi") if "ndvi" in f.feature_names else None
+                if ndvi_idx is not None:
+                    series[i] = f.X[:, ndvi_idx]
+            except Exception as exc:
+                ndvi_idx = None
+                log.warning("Patch feature failure on %s: %s", d, exc)
             try:
                 quality = dict(self.provider.qa_summary(d))
-            except Exception as exc:  # QA failure is unknown, never clear
+            except Exception as exc:
                 quality = {
                     "temporal_validity": "unknown",
                     "valid_fraction": None,
@@ -274,8 +303,6 @@ class AnomalyEngine:
             date_quality.append(quality)
             valid_dates[i] = quality.get("temporal_validity") == "clear"
 
-        # Causal expanding baseline: score row i only against QA-clear rows < i.
-        # No same-date seasonal median and no future acquisition can enter.
         z, history_n = M.causal_temporal_deviation_scores(series, valid_dates)
         doys = np.array([_doy(d) for d in dates], dtype=np.float64)
         slope_series = np.where(valid_dates[:, None], series, np.nan)
@@ -317,8 +344,6 @@ class AnomalyEngine:
         method_provenance: Dict[str, Dict[str, Any]] = {}
 
         if mode in ("ensemble", "spectral"):
-            # Spectral methods run on per-field normalized features so natural
-            # between-field differences are not treated as anomalies.
             Xs = self._field_normalize(X, self._patch_field_ids(date), valid)
             raw["robust_zscore"] = M.robust_zscore(Xs, valid)
             method_provenance["robust_zscore"] = {
@@ -342,6 +367,7 @@ class AnomalyEngine:
             )
             for name in list(raw):
                 ranks[name] = M.percentile_rank(raw[name], valid)
+
         if mode in ("ensemble", "temporal"):
             ctx = self.temporal_context()
             di = ctx.dates.index(date) if date in ctx.dates else None
@@ -350,7 +376,7 @@ class AnomalyEngine:
                 raw["temporal_deviation"] = np.full(n, np.nan)
                 temporal_reason = "date absent from temporal context"
             else:
-                raw["temporal_deviation"] = ctx.z[di].copy()
+                raw["temporal_deviation"] = np.where(valid, ctx.z[di], np.nan)
                 if not ctx.valid_dates[di]:
                     quality = ctx.date_quality[di]
                     temporal_reason = (
@@ -372,62 +398,61 @@ class AnomalyEngine:
                 "baseline": "QA-clear dates strictly before scored date",
                 "scored_date_excluded": True,
             }
+
         if mode in ("ensemble", "spatial"):
             ndvi_idx = feats.feature_names.index("ndvi") if "ndvi" in feats.feature_names else None
             if ndvi_idx is None:
-                raw["spatial_deviation"] = np.zeros(n)
+                raw["spatial_deviation"] = np.full(n, np.nan)
             else:
                 grid = self._ndvi_grid(feats, X)
                 g = M.spatial_deviation_scores(grid)
-                raw["spatial_deviation"] = g[feats.patch_rc[:, 0], feats.patch_rc[:, 1]]
+                raw["spatial_deviation"] = np.where(
+                    valid, g[feats.patch_rc[:, 0], feats.patch_rc[:, 1]], np.nan
+                )
             ranks["spatial_deviation"] = M.percentile_rank(raw["spatial_deviation"], valid)
             method_provenance["spatial_deviation"] = {
                 "method": "spatial_deviation",
-                "estimator": "neighbor_ring_robust_zscore",
-                "fallback": "zero_scores" if ndvi_idx is None else None,
+                "estimator": "neighbor_ring_robust_zscore" if ndvi_idx is not None else "absent",
+                "fallback": "absent" if ndvi_idx is None else None,
                 "reason": "NDVI unavailable" if ndvi_idx is None else None,
             }
 
-        ensemble = np.zeros(n)
+        ensemble = np.full(n, np.nan, dtype=np.float64)
         if ranks:
-            ensemble = np.mean(np.vstack([r for r in ranks.values()]), axis=0)
-        ensemble = np.where(valid, ensemble, 0.0)
+            stack = np.vstack([r for r in ranks.values()])
+            with np.errstate(invalid="ignore"):
+                ensemble = np.nanmean(stack, axis=0)
+            ensemble = np.where(valid & np.isfinite(ensemble), ensemble, np.nan)
+        else:
+            stack = np.full((1, n), np.nan)
+
         rank_floor, agree_thr = MODE_THRESHOLDS[mode]
         agreement = np.zeros(n, dtype=np.int32)
         for r in ranks.values():
-            agreement += (r >= rank_floor) & valid
-        # Support score: mean rank over the methods that agree (>= floor);
-        # falls back to the plain ensemble when nothing agrees.
-        stack = np.vstack([r for r in ranks.values()]) if ranks else np.zeros((1, n))
-        high = np.where(stack >= rank_floor, stack, np.nan)
+            agreement += valid & np.isfinite(r) & (r >= rank_floor)
+
+        high = np.where(np.isfinite(stack) & (stack >= rank_floor), stack, np.nan)
         with np.errstate(invalid="ignore"):
             support = np.nanmean(high, axis=0)
         support = np.where(np.isfinite(support), support, ensemble)
-        support = np.where(valid, support, 0.0)
+        support = np.where(valid & np.isfinite(support), support, np.nan)
         threshold = rank_floor
 
-        # ---- Group-wise flag rule ---------------------------------------
-        # A patch is flagged when, on top of a minimum spectral magnitude
-        # (robust field-normalized z), EITHER the spectral group agrees
-        # (>=2 of z/iforest/lof/mahalanobis above the rank floor) OR the
-        # temporal or spatial method alone is decisively extreme.
-        zmax = raw.get("robust_zscore", np.zeros(n))
+        zmax = raw.get("robust_zscore", np.full(n, np.nan))
+        z_ok = np.isfinite(zmax) & (zmax >= Z_GATE)
         if mode in ("ensemble", "spectral"):
             spectral_agree = np.zeros(n, dtype=np.int32)
             for name in SPECTRAL_METHODS:
                 if name in ranks:
-                    spectral_agree += (ranks[name] >= RANK_FLOOR_HIGH) & valid
-            flag = valid & (zmax >= Z_GATE) & (spectral_agree >= 2)
+                    r = ranks[name]
+                    spectral_agree += valid & np.isfinite(r) & (r >= RANK_FLOOR_HIGH)
+            flag = valid & z_ok & (spectral_agree >= 2)
             if mode == "ensemble":
-                # Temporal path: decisive deviation from the field's own
-                # seasonal profile, still requiring spectral magnitude.
-                # (A standalone spatial path is deliberately NOT used for
-                # flagging: sharp texture noise dominates it; spatial ranks
-                # remain available for classification and reporting.)
-                temp_ok = ranks.get("temporal_deviation", np.zeros(n)) >= TEMPORAL_FLOOR
-                flag = flag | (valid & (zmax >= Z_GATE) & temp_ok)
+                tr = ranks.get("temporal_deviation", np.full(n, np.nan))
+                temp_ok = np.isfinite(tr) & (tr >= TEMPORAL_FLOOR)
+                flag = flag | (valid & z_ok & temp_ok)
         else:
-            flag = valid & (agreement >= agree_thr) & (support >= threshold)
+            flag = valid & (agreement >= agree_thr) & np.isfinite(support) & (support >= threshold)
 
         result = DetectionResult(
             date=date,
@@ -463,33 +488,34 @@ class AnomalyEngine:
     def detect_temporal_field(
         self, field_id: str, dates: Optional[Sequence[str]] = None
     ) -> DetectionResult:
-        """Field-level temporal deviation: max robust z across dates."""
+        """Field-level temporal deviation evaluating per-date field grids honestly."""
         ctx = self.temporal_context()
         feats_list = [self.patch_features(d, field_id=field_id) for d in ctx.dates]
         p = feats_list[0].n_patches
-        valid = feats_list[0].valid.copy()
-        z = ctx.z.copy()
-        z[:, ~valid] = np.nan
+        valid_per_date = np.vstack([f.valid for f in feats_list])  # (D, P)
+        valid = valid_per_date.any(axis=0)
+        z = np.where(valid_per_date, ctx.z, np.nan)
+
         if dates:
-            keep = np.array([d in set(dates) for d in ctx.dates])
+            date_set = set(dates)
+            keep = np.array([d in date_set for d in ctx.dates])
             z_selected = z[keep]
-            date_order = [d for d in ctx.dates if d in set(dates)]
+            date_order = [d for d in ctx.dates if d in date_set]
         else:
             z_selected = z
             date_order = ctx.dates
+
         if len(z_selected):
             finite_any = np.isfinite(z_selected).any(axis=0)
             safe = np.where(np.isfinite(z_selected), z_selected, -np.inf)
             tmax = safe.max(axis=0)
             tmax[~finite_any] = np.nan
-            worst = safe.argmax(axis=0)
         else:
             tmax = np.full(p, np.nan)
-            worst = np.zeros(p, dtype=int)
+
         rank = M.percentile_rank(tmax, valid)
         rank_floor_t, _ = MODE_THRESHOLDS["temporal"]
-        flag = valid & (rank >= rank_floor_t)
-        # pick the date where flagged patches are strongest (for reporting)
+        flag = valid & np.isfinite(rank) & (rank >= rank_floor_t)
         if flag.any() and len(z_selected):
             means = [
                 float(np.nanmean(z_selected[i][flag]))
@@ -498,12 +524,19 @@ class AnomalyEngine:
                 for i in range(z_selected.shape[0])
             ]
             worst_date_idx = int(np.argmax(means))
+        elif np.isfinite(tmax).any() and len(z_selected):
+            means = [
+                float(np.nanmean(z_selected[i])) if np.isfinite(z_selected[i]).any() else -np.inf
+                for i in range(z_selected.shape[0])
+            ]
+            worst_date_idx = int(np.argmax(means))
         else:
-            finite_tmax = np.where(np.isfinite(tmax), tmax, -np.inf)
-            worst_date_idx = int(np.argmax(finite_tmax)) if tmax.size else 0
+            worst_date_idx = 0
         worst_date = date_order[worst_date_idx] if worst_date_idx < len(date_order) else ctx.dates[0]
-        slopes = ctx.slopes.copy()
-        slopes[~valid] = 0.0
+
+        slopes = np.where(valid, ctx.slopes, np.nan)
+        ensemble_arr = np.where(valid & np.isfinite(rank), rank, np.nan)
+        support_arr = ensemble_arr.copy()
         return DetectionResult(
             date=worst_date,
             mode="temporal",
@@ -513,8 +546,8 @@ class AnomalyEngine:
             feature_names=feats_list[0].feature_names,
             method_scores={"temporal_deviation": tmax, "trend_slope": slopes},
             method_ranks={"temporal_deviation": rank},
-            ensemble=np.where(valid, rank, 0.0),
-            support=np.where(valid, rank, 0.0),
+            ensemble=ensemble_arr,
+            support=support_arr,
             agreement=(flag.astype(np.int32)),
             flag=flag,
             valid=valid,
@@ -545,12 +578,6 @@ class AnomalyEngine:
     # Region aggregation
     # ------------------------------------------------------------------ #
     def _field_normalize(self, X: np.ndarray, field_ids: np.ndarray, valid: np.ndarray) -> np.ndarray:
-        """Robust per-field normalization of patch features.
-
-        Removes field-level offsets (crop type, soil background, management)
-        so spectral methods flag patches unusual *relative to their own field*:
-        smooth intra-field gradients stay normal, sharp departures stand out.
-        """
         Xn = np.asarray(X, dtype=np.float64).copy()
         eps = 1e-9
         for fid in np.unique(field_ids):
@@ -560,11 +587,11 @@ class AnomalyEngine:
             if int(m.sum()) < 8:
                 continue
             sub = X[m]
-            med = np.nanmedian(sub, axis=0)
-            mad = np.nanmedian(np.abs(sub - med), axis=0)
-            scale = 1.4826 * mad
             with np.errstate(invalid="ignore"):
+                med = np.nanmedian(sub, axis=0)
+                mad = np.nanmedian(np.abs(sub - med), axis=0)
                 std = np.nanstd(sub, axis=0)
+            scale = 1.4826 * mad
             scale = np.where(np.isfinite(scale) & (scale > eps), scale, std + eps)
             scale = np.where(np.isfinite(scale) & (scale > eps), scale, 1.0)
             Xn[m] = (sub - med) / scale
@@ -572,7 +599,6 @@ class AnomalyEngine:
         return Xn
 
     def _patch_field_ids(self, date: str) -> np.ndarray:
-        """Majority field id per patch (0 = background), cached per date."""
         with self._lock:
             cached = self._field_ids_cache.get(date)
         if cached is not None:
@@ -582,14 +608,19 @@ class AnomalyEngine:
         h, w = fmask.shape
         hr, wr = h // ps, w // ps
         out = np.zeros(hr * wr, dtype=np.int32)
-        # majority vote per patch via bincount on the largest field present
-        cropped = fmask[: hr * ps, : wr * ps].reshape(hr, ps, wr, ps).transpose(0, 2, 1, 3).reshape(hr * wr, ps * ps)
+        cropped = (
+            fmask[: hr * ps, : wr * ps]
+            .reshape(hr, ps, wr, ps)
+            .transpose(0, 2, 1, 3)
+            .reshape(hr * wr, ps * ps)
+        )
         for i in range(hr * wr):
             vals = cropped[i]
             vals = vals[vals > 0]
             if vals.size == 0:
                 continue
-            out[i] = np.bincount(vals.astype(np.int64)).argmax()
+            uniq, counts = np.unique(vals, return_counts=True)
+            out[i] = int(uniq[int(np.argmax(counts))])
         with self._lock:
             if len(self._field_ids_cache) > 16:
                 self._field_ids_cache.clear()
@@ -599,11 +630,13 @@ class AnomalyEngine:
     def _geometry_for_patches(self, date: str, patch_idx: np.ndarray) -> Optional[Dict[str, Any]]:
         if patch_idx.size == 0:
             return None
-        from shapely.geometry import box as shapely_box
+        from shapely.geometry import box as shapely_box, mapping
         from shapely.ops import unary_union
 
         scene = self.provider.get_scene(date)
         meta = scene.raster
+        if meta is None:
+            return None
         west, south, east, north = meta.bounds
         res_x = (east - west) / meta.width
         res_y = (north - south) / meta.height
@@ -620,12 +653,11 @@ class AnomalyEngine:
         geom = unary_union(boxes).buffer(0)
         if geom.is_empty:
             return None
-        from shapely.geometry import mapping
-
         return mapping(geom)
 
     def extract_regions(self, result: DetectionResult) -> List[AnomalyRegion]:
         from scipy import ndimage
+        from shapely.geometry import shape as _shape
 
         if not result.flag.any():
             return []
@@ -637,9 +669,7 @@ class AnomalyEngine:
         lst_idx = feats.feature_names.index("lst") if "lst" in feats.feature_names else None
         field_ids = self._patch_field_ids(result.date)
         fields = {i + 1: f for i, f in enumerate(self.provider.list_fields())}
-        scene = self.provider.get_scene(result.date)
 
-        # per-region method rank means (for dominance classification)
         method_keys = list(result.method_ranks.keys())
         regions: List[AnomalyRegion] = []
         flat_flag = result.flag
@@ -653,20 +683,29 @@ class AnomalyEngine:
             patch_idx = patch_idx[flat_flag[patch_idx]]
             if patch_idx.size < MIN_PATCHES:
                 continue
-            # field majority
             fids = field_ids[patch_idx]
             fids = fids[fids > 0]
             field_id = int(np.bincount(fids).argmax()) if fids.size else 0
             field_obj = fields.get(field_id)
 
-            scores = result.support[patch_idx] if hasattr(result, "support") and result.support is not None else result.ensemble[patch_idx]
-            mean_score = float(np.mean(scores))
-            max_score = float(np.max(scores))
+            scores = (
+                result.support[patch_idx]
+                if hasattr(result, "support") and result.support is not None
+                else result.ensemble[patch_idx]
+            )
+            finite_scores = scores[np.isfinite(scores)]
+            if finite_scores.size == 0:
+                continue
+            mean_score = float(np.mean(finite_scores))
+            max_score = float(np.max(finite_scores))
             agreement = int(np.median(result.agreement[patch_idx]))
 
-            rank_means = {
-                k: float(np.mean(result.method_ranks[k][patch_idx])) for k in method_keys
-            }
+            rank_means: Dict[str, float] = {}
+            for k in method_keys:
+                rv = result.method_ranks[k][patch_idx]
+                rv = rv[np.isfinite(rv)]
+                if rv.size:
+                    rank_means[k] = float(np.mean(rv))
             dominant = max(rank_means, key=rank_means.get) if rank_means else ""
             if dominant == "temporal_deviation":
                 dominant_cat = "temporal"
@@ -694,76 +733,62 @@ class AnomalyEngine:
                 if vals.size:
                     stats["mean_lst_k"] = round(float(np.mean(vals)), 2)
             if field_obj is not None and "mean_ndvi" in stats:
-                # field mean ndvi from valid patches of that field
-                f_idx = None
-                for i, f in enumerate(fields.values()):
-                    if f.id == field_obj.id:
-                        f_idx = i + 1
-                        break
+                f_idx = next((idx for idx, f in fields.items() if f.id == field_obj.id), None)
                 if f_idx is not None and ndvi_idx is not None:
                     fmask = self.provider.field_mask(result.date)
-                    ps = self.patch_size
                     fmask2 = (fmask == f_idx).astype(np.float64)
-                    own = M.block_reduce(fmask2, ps, np.nanmean)[0] >= 0.5
+                    own = M.block_reduce(fmask2, self.patch_size, np.nanmean)[0] >= 0.5
                     fv = feats.X[own, ndvi_idx]
                     fv = fv[np.isfinite(fv)]
                     if fv.size:
                         fm = float(np.mean(fv))
                         stats["field_mean_ndvi"] = round(fm, 4)
                         stats["delta_ndvi_vs_field"] = round(stats["mean_ndvi"] - fm, 4)
-            # temporal extras
+
             if result.mode == "temporal" and "trend_slope" in result.method_scores:
                 slopes = result.method_scores["trend_slope"][patch_idx]
                 slopes = slopes[np.isfinite(slopes)]
                 if slopes.size:
                     stats["mean_trend_slope_per_day"] = round(float(np.mean(slopes)), 5)
+
             if result.mode == "ensemble":
-                # worst date per patch from temporal context
                 try:
                     ctx = self.temporal_context()
-                    date_i = ctx.dates.index(result.date)
-                    sub = ctx.z[: date_i + 1, patch_idx]  # causal rows only
-                    row_means = np.array([
-                        float(np.nanmean(row)) if np.isfinite(row).any() else np.nan
-                        for row in sub
-                    ])
-                    if np.isfinite(row_means).any():
-                        worst_i = int(np.nanargmax(row_means))
-                        stats["worst_date"] = ctx.dates[worst_i]
-                        stats["worst_temporal_z"] = round(float(row_means[worst_i]), 3)
-                        stats["temporal_baseline"] = (
-                            "QA-clear dates strictly before each scored date; scored date excluded"
-                        )
-                except Exception:
-                    pass
+                    if result.date in ctx.dates:
+                        date_i = ctx.dates.index(result.date)
+                        sub = ctx.z[: date_i + 1, patch_idx]
+                        row_means = np.array([
+                            float(np.nanmean(row)) if np.isfinite(row).any() else np.nan
+                            for row in sub
+                        ])
+                        if np.isfinite(row_means).any():
+                            worst_i = int(np.nanargmax(row_means))
+                            stats["worst_date"] = ctx.dates[worst_i]
+                            stats["worst_temporal_z"] = round(float(row_means[worst_i]), 3)
+                            stats["temporal_baseline"] = (
+                                "QA-clear dates strictly before each scored date; scored date excluded"
+                            )
+                except Exception as exc:
+                    log.warning("Could not compute worst_date for %s: %s", result.date, exc)
 
             geom = self._geometry_for_patches(result.date, patch_idx)
             if geom is None:
                 continue
-            centroid = [
-                float(np.mean([geom["coordinates"][0][i][0] for i in range(len(geom["coordinates"][0]))])),
-                float(np.mean([geom["coordinates"][0][i][1] for i in range(len(geom["coordinates"][0]))])),
-            ]
-            try:
-                from shapely.geometry import shape as _shape
-
-                c = _shape(geom).centroid
-                centroid = [c.x, c.y]
-            except Exception:
-                pass
+            c = _shape(geom).centroid
+            centroid = [float(c.x), float(c.y)]
 
             regions.append(
                 AnomalyRegion(
-                    id="",  # assigned later
+                    id="",
                     date=result.date,
-                    anomaly_type="spectral_anomaly",  # assigned after tracklets
+                    anomaly_type="spectral_anomaly",
                     score=mean_score,
                     confidence=0.0,
                     geometry=geom,
                     centroid=centroid,
                     area_ha=_geojson_area_ha(geom),
                     field_id=field_obj.id if field_obj else None,
-                    methods=[k for k, v in rank_means.items() if v >= RANK_FLOOR_HIGH] or [dominant],
+                    methods=[k for k, v in rank_means.items() if v >= RANK_FLOOR_HIGH] or ([dominant] if dominant else []),
                     method_agreement=agreement,
                     stats=stats,
                     notes="",
@@ -779,10 +804,6 @@ class AnomalyEngine:
         return self.warm()
 
     def warm(self) -> Dict[str, List[AnomalyRegion]]:
-        """Load or compute canonical regions for every scene.
-
-        Order: in-memory -> disk cache (fingerprint-checked) -> full compute.
-        """
         t0 = time.time()
         with self._lock:
             if self._canonical is not None:
@@ -802,7 +823,8 @@ class AnomalyEngine:
                 len(canon), time.time() - t0,
             )
             return canon
-        dates = self.provider.scene_dates()
+
+        dates = self._optical_scene_dates()
         regions_by_date: Dict[str, List[AnomalyRegion]] = {}
         for i, date in enumerate(dates, 1):
             result = self.detect(date, mode="ensemble")
@@ -854,7 +876,7 @@ class AnomalyEngine:
                 tracks.append(track)
                 next_prev.append((track, r))
             prev = next_prev
-        # sort by first appearance, assign ids
+
         def first_date(t: Dict[str, Any]) -> str:
             return min(m[0] for m in t["members"])
 
@@ -878,13 +900,12 @@ class AnomalyEngine:
                     "best_region": best_region.to_dict(),
                 }
             )
-            for date, reg in t["members"]:
+            for _date, reg in t["members"]:
                 reg.track_id = tid
                 reg.n_dates = len(ds)
                 reg.persistence = round(len(ds) / total, 3)
                 reg.first_seen = min(ds)
                 reg.last_seen = max(ds)
-        # regions without track (shouldn't happen — every region starts a track)
         return out
 
     def _assign_ids_and_types(
@@ -894,33 +915,30 @@ class AnomalyEngine:
         dates: List[str],
     ) -> None:
         total = max(1, len(dates))
-        # Per-track trend slope (NDVI delta vs field per day), fitted only to
-        # regions already selected by anomaly detection. This is descriptive,
-        # post-selection evidence—not an unbiased field trend or phase estimate.
         by_track: Dict[str, List[AnomalyRegion]] = {}
         for regs in regions_by_date.values():
             for reg in regs:
                 if reg.track_id:
                     by_track.setdefault(reg.track_id, []).append(reg)
-        for track_id, regs in by_track.items():
+        for _track_id, regs in by_track.items():
             regs_sorted = sorted(regs, key=lambda r: r.date)
-            if len(regs_sorted) < 2:
+            valid_regs = [
+                r for r in regs_sorted if r.stats.get("delta_ndvi_vs_field") is not None
+            ]
+            if len(valid_regs) < 2:
                 continue
-            t0 = _doy(regs_sorted[0].date)
-            xs = np.array([_doy(r.date) - t0 for r in regs_sorted], dtype=float)
-            ys = np.array(
-                [float(r.stats.get("delta_ndvi_vs_field", 0.0) or 0.0) for r in regs_sorted],
-                dtype=float,
-            )
+            t0 = _doy(valid_regs[0].date)
+            xs = np.array([_doy(r.date) - t0 for r in valid_regs], dtype=float)
+            ys = np.array([float(r.stats["delta_ndvi_vs_field"]) for r in valid_regs], dtype=float)
             if xs[-1] > 0:
                 slope = float(np.polyfit(xs, ys, 1)[0])
                 for reg in regs_sorted:
                     reg.stats["track_trend_slope_per_day"] = slope
         for date in sorted(regions_by_date):
+            clean_date = (parse_acquisition_date(date) or date).replace("-", "")
             for i, reg in enumerate(regions_by_date[date], 1):
-                reg.id = f"AN-{date.replace('-', '')}-{i:03d}"
+                reg.id = f"AN-{clean_date}-{i:03d}"
                 self._classify(reg, total)
-        # Refresh tracklet snapshots now that ids/types/confidences exist.
         for t in tracklets:
             members = by_track.get(t.get("track_id"), [])
             if members:
@@ -930,12 +948,12 @@ class AnomalyEngine:
     def _classify(reg: AnomalyRegion, total_dates: int) -> None:
         stats = reg.stats
         dominant = stats.get("dominant_category", "spectral")
-        slope = float(stats.get("track_trend_slope_per_day", stats.get("mean_trend_slope_per_day", 0.0)) or 0.0)
+        slope_raw = stats.get("track_trend_slope_per_day", stats.get("mean_trend_slope_per_day"))
+        slope = float(slope_raw) if slope_raw is not None and np.isfinite(slope_raw) else None
         persistence = reg.persistence or (1.0 / max(1, total_dates))
         score_frac = min(1.0, max(0.0, (reg.score - 0.96) / 0.04))
         agree_frac = min(1.0, reg.method_agreement / 3.0)
         conf = 0.4 * agree_frac + 0.35 * score_frac + 0.25 * min(1.0, persistence * 1.5)
-        # weak support -> cap confidence so borderline finds stay "uncertain"
         if reg.method_agreement < 3 and persistence < 0.5:
             conf = min(conf, 0.5)
         reg.confidence = round(float(np.clip(conf, 0.05, 0.98)), 3)
@@ -947,7 +965,7 @@ class AnomalyEngine:
             reg.anomaly_type = "persistent_anomaly"
             reg.notes = f"Detected on {reg.n_dates}/{total_dates} acquisition dates."
             return
-        if dominant == "temporal" or (slope < -0.0015 and persistence >= 0.2):
+        if dominant == "temporal" or (slope is not None and slope < -0.0015 and persistence >= 0.2):
             reg.anomaly_type = NDVI_TREND_DEVIATION
             reg.notes = (
                 "NDVI magnitude/trend deviation within an already-flagged region; "
@@ -972,11 +990,11 @@ class AnomalyEngine:
             return list(canon.get(date, []))
         if mode == "ensemble":
             return [r for r in canon.get(date, []) if r.field_id == field_id]
-        # specialized view
         result = self.detect(date, field_id=field_id, mode=mode)
         regs = self.extract_regions(result)
+        clean_date = (parse_acquisition_date(date) or date).replace("-", "")
         for i, reg in enumerate(regs, 1):
-            reg.id = f"AN-{date.replace('-','')}-{mode[:3].upper()}-{i:03d}"
+            reg.id = f"AN-{clean_date}-{mode[:3].upper()}-{i:03d}"
             self._attach_canonical(reg, date)
             self._classify_special(reg, mode)
         return regs
@@ -1010,9 +1028,7 @@ class AnomalyEngine:
             reg.stats["canonical_id"] = best.id
 
     def _classify_special(self, reg: AnomalyRegion, mode: str) -> None:
-        total = max(1, len(self.provider.scene_dates()))
         if reg.confidence == 0.0:
-            # compute confidence roughly as in _classify
             reg.confidence = round(
                 float(np.clip(0.4 * min(1.0, reg.method_agreement / 2.0) + 0.35 * 0.7 + 0.25 * min(1.0, (reg.persistence or 0) * 1.5), 0.05, 0.98)),
                 3,
@@ -1053,26 +1069,25 @@ class AnomalyEngine:
         }
 
     def summary_for(self, result: DetectionResult) -> Dict[str, Any]:
-        """Compact summary of a single-date detection result."""
         valid = int(result.valid.sum())
         flags = int(result.flag.sum())
-        scores = result.ensemble[result.valid] if valid else np.array([])
+        scores = result.ensemble[result.valid & np.isfinite(result.ensemble)] if valid else np.array([])
         return {
             "date": result.date,
             "mode": result.mode,
             "valid_patches": valid,
             "flagged_patches": flags,
-            "flagged_fraction": round(flags / max(1, valid), 4),
+            "flagged_fraction": round(flags / valid, 4) if valid > 0 else None,
             "score_median": round(float(np.median(scores)), 4) if scores.size else None,
             "score_p99": round(float(np.percentile(scores, 99)), 4) if scores.size else None,
             "methods": sorted(result.method_scores.keys()),
         }
 
     def field_band_stats(self, date: str, field_id: str, band: str) -> Dict[str, float]:
-        """Robust statistics of one band inside a field (valid pixels only)."""
-        import numpy as np
-
-        arr = self.provider.read_band(date, band)
+        rec: Dict[str, Any] = {}
+        arr = self.provider.read_band(date, band, record=rec)
+        if rec.get("quarantined"):
+            return {}
         mask = self.provider.field_mask(date) == self._field_number(field_id)
         v = arr[mask & np.isfinite(arr)]
         if v.size == 0:
@@ -1099,34 +1114,52 @@ class AnomalyEngine:
         field_id: str,
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
+        *,
+        blind: bool = False,
     ) -> List[Dict[str, Any]]:
-        """Per-date median NDVI/NDMI plus anomaly-region counts for a field."""
+        """Per-date optical + SAR statistics (and anomaly counts unless blind)."""
         dates = [
             d for d in self.provider.scene_dates()
             if (date_from is None or d >= date_from) and (date_to is None or d <= date_to)
         ]
-        canon = self.regions_all()
+        canon = {} if blind else self.regions_all()
         out: List[Dict[str, Any]] = []
         for d in dates:
-            row: Dict[str, Any] = {"date": d}
+            scene = self.provider.get_scene(d)
+            row: Dict[str, Any] = {
+                "date": d,
+                "acquisition_date": scene.acquisition_date,
+                "sensor": scene.sensor,
+            }
             try:
-                row["ndvi_median"] = self.field_band_stats(d, field_id, "ndvi").get("median")
-                row["ndvi_mad"] = self.field_band_stats(d, field_id, "ndvi").get("mad")
-                if self.provider.has_band(d, "ndmi"):
+                if "ndvi" in scene.bands:
+                    st = self.field_band_stats(d, field_id, "ndvi")
+                    row["ndvi_median"] = st.get("median")
+                    row["ndvi_mad"] = st.get("mad")
+                else:
+                    row["ndvi_median"] = None
+                    row["ndvi_mad"] = None
+                if "ndmi" in scene.bands:
                     row["ndmi_median"] = self.field_band_stats(d, field_id, "ndmi").get("median")
-            except Exception as exc:  # noqa: BLE001
+                if "ndre" in scene.bands:
+                    row["ndre_median"] = self.field_band_stats(d, field_id, "ndre").get("median")
+                for sb in ("vv", "vh", "vh_vv"):
+                    if sb in scene.bands:
+                        row[f"{sb}_median"] = self.field_band_stats(d, field_id, sb).get("median")
+            except Exception as exc:
                 row["error"] = str(exc)
-            regs = [r for r in canon.get(d, []) if r.field_id == field_id]
-            row["anomaly_regions"] = len(regs)
-            row["anomaly_types"] = sorted({r.anomaly_type for r in regs})
-            row["max_anomaly_score"] = max((r.score for r in regs), default=None)
+            if not blind:
+                regs = [r for r in canon.get(d, []) if r.field_id == field_id]
+                row["anomaly_regions"] = len(regs)
+                row["anomaly_types"] = sorted({r.anomaly_type for r in regs})
+                row["max_anomaly_score"] = max((r.score for r in regs), default=None)
             out.append(row)
         return out
 
     def compare_field_dates(
         self, field_id: str, date_a: Optional[str], date_b: Optional[str]
     ) -> Dict[str, Any]:
-        dates = self.provider.scene_dates()
+        dates = self._optical_scene_dates() or self.provider.scene_dates()
         if date_a is None or date_b is None:
             if len(dates) < 2:
                 return {"ok": False, "error": "not enough dates to compare"}
@@ -1165,9 +1198,6 @@ class AnomalyEngine:
     def spatial_analysis(
         self, date: str, field_id: Optional[str] = None, top_n: int = 8
     ) -> Dict[str, Any]:
-        """Top neighbourhood-deviation patches with local context."""
-        from . import methods as M
-
         feats = self.patch_features(date, field_id=field_id)
         names = feats.feature_names
         if "ndvi" not in names or not feats.valid.any():
@@ -1177,18 +1207,19 @@ class AnomalyEngine:
         rows, cols = feats.patch_rc[:, 0], feats.patch_rc[:, 1]
         grid[rows, cols] = np.where(feats.valid, ndvi, np.nan)
         g = M.spatial_deviation_scores(grid)
-        raw = np.nan_to_num(g[rows, cols], nan=0.0)
+        raw = g[rows, cols]
         sr = M.percentile_rank(raw, feats.valid)
         fids = self._patch_field_ids(date)
-        field_ids = [f.id for f in self.provider.list_fields()]
-        order = np.argsort(-np.where(feats.valid, sr, -1.0))
+        field_by_num = {i + 1: f.id for i, f in enumerate(self.provider.list_fields())}
+        score_sort = np.where(feats.valid & np.isfinite(sr), sr, -1.0)
+        order = np.argsort(-score_sort)
         picked = []
         for i in order:
             if len(picked) >= top_n:
                 break
-            if not feats.valid[i]:
+            if not (feats.valid[i] and np.isfinite(sr[i])):
                 continue
-            fid = field_ids[int(fids[i]) - 1] if fids[i] and fids[i] > 0 else None
+            fid = field_by_num.get(int(fids[i])) if fids[i] > 0 else None
             if field_id and fid != field_id:
                 continue
             picked.append(
@@ -1218,7 +1249,7 @@ class AnomalyEngine:
         return None
 
     # ------------------------------------------------------------------ #
-    # Disk cache
+    # Disk cache (includes full config & hyper-parameters)
     # ------------------------------------------------------------------ #
     def fingerprint(self) -> str:
         m = getattr(self.provider, "manifest", None)
@@ -1229,7 +1260,21 @@ class AnomalyEngine:
             for s in self.provider.list_scenes():
                 parts.append(s.date + "|" + ",".join(sorted(s.bands)))
             source = "|".join(parts)
-        payload = f"{DETECTION_CACHE_VERSION}|{source}".encode("utf-8")
+        hp = json.dumps(
+            {
+                "version": DETECTION_CACHE_VERSION,
+                "patch_size": self.patch_size,
+                "seed": self.seed,
+                "mode_thresholds": MODE_THRESHOLDS,
+                "z_gate": Z_GATE,
+                "temporal_floor": TEMPORAL_FLOOR,
+                "min_field_frac": MIN_FIELD_FRAC,
+                "qa_filter_mode": getattr(self.provider, "qa_filter_mode", None),
+                "qa_convention": getattr(self.provider, "qa_convention_override", None),
+            },
+            sort_keys=True,
+        )
+        payload = f"{hp}|{source}".encode("utf-8")
         return hashlib.sha256(payload).hexdigest()[:16]
 
     def _cache_path(self) -> Optional[Path]:
@@ -1264,7 +1309,7 @@ class AnomalyEngine:
             path.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "fingerprint": self.fingerprint(),
-                "computed_at": datetime.utcnow().isoformat() + "Z",
+                "computed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "total_dates": len(dates),
                 "regions_by_date": {
                     d: [r.to_dict() for r in regs] for d, regs in regions_by_date.items()
@@ -1294,5 +1339,6 @@ class AnomalyEngine:
         if path and path.exists():
             try:
                 path.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                log.warning("Failed to remove anomaly cache %s: %s", path, exc)
+                raise

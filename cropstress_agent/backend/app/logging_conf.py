@@ -24,12 +24,14 @@ def setup_logging(level: str = "INFO", force: bool = False) -> None:
         return
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
-    # Replace handlers idempotently (uvicorn may have installed its own).
-    for handler in list(root.handlers):
-        root.removeHandler(handler)
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter(FORMAT, datefmt=DATEFMT))
-    root.addHandler(handler)
+    if force:
+        for handler in list(root.handlers):
+            root.removeHandler(handler)
+    if not any(getattr(h, "_cropstress_handler", False) for h in root.handlers):
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter(FORMAT, datefmt=DATEFMT))
+        setattr(handler, "_cropstress_handler", True)
+        root.addHandler(handler)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     _CONFIGURED = True
 

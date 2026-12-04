@@ -28,21 +28,29 @@
   {#if error}<div class="panel p-2 text-xs text-warn">{error}</div>{/if}
 
   {#if ds}
+    {#if ds.configured === false}
+      <div class="panel p-3 text-xs text-dim flex items-center justify-between gap-3 flex-wrap">
+        <span>{$t('dataSources.unconfiguredNotice')}</span>
+        <a class="btn-primary text-xs" href="/settings">{$t('overview.openSettings')}</a>
+      </div>
+    {/if}
     <div class="grid md:grid-cols-2 gap-3">
       <!-- provider -->
       <div class="panel p-3">
         <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">{$t('dataSources.rasterProvider')}</div>
         <div class="text-sm font-semibold">
           {ds.provider?.name}
-          {#if ds.synthetic}
+          {#if ds.configured === false}
+            <span class="chip bg-panel2 text-dim border border-border ms-1">{$t('provenance.unconfiguredBadge')}</span>
+          {:else if ds.synthetic}
             <span class="chip bg-warn/10 text-warn border border-warn/30 ms-1">{$t('dataSources.synthetic')}</span>
           {:else}
             <span class="chip bg-accent/10 text-accent border border-accent/30 ms-1">{$t('dataSources.real')}</span>
           {/if}
         </div>
         <div class="text-[11px] font-mono text-dim mt-1 space-y-0.5">
-          <div>{$t('dataSources.scenes', { count: ds.provider?.scene_count })} · {$t('dataSources.fields', { count: ds.provider?.field_count })}</div>
-          {#if ds.provider?.root}<div>{$t('dataSources.root', { value: ds.provider.root })}</div>{/if}
+          <div>{$t('dataSources.scenes', { count: ds.provider?.scene_count ?? 0 })} · {$t('dataSources.fields', { count: ds.provider?.field_count ?? 0 })}</div>
+          {#if ds.provider?.root_name || ds.provider?.root}<div>{$t('dataSources.root', { value: ds.provider.root_name || ds.provider.root })}</div>{/if}
           {#if ds.provider?.product}<div>{$t('dataSources.product', { value: ds.provider.product })}</div>{/if}
           <div>{$t('dataSources.datasetVersion', { value: ds.dataset_version })}</div>
           <div>{$t('dataSources.featureVersion', { value: ds.feature_version })}</div>
@@ -53,7 +61,14 @@
       <div class="panel p-3">
         <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">{$t('dataSources.qaConventions')}</div>
         <div class="text-[11px] font-mono text-dim mb-1" dir="ltr">
-          {$t('dataSources.known', { list: Object.keys(ds.qa?.known_conventions || {}).join(', ') || '—' })}
+          {$t('dataSources.qaFilterModeLabel', { mode: ds.qa_filter_mode || 'flags_only' })}
+        </div>
+        <div class="text-[11px] font-mono text-dim mb-1" dir="ltr">
+          {$t('dataSources.known', {
+            list: (Array.isArray(ds.qa?.known_conventions)
+              ? ds.qa.known_conventions
+              : Object.keys(ds.qa?.known_conventions || {})).join(', ') || '—'
+          })}
         </div>
         <div class="max-h-40 overflow-y-auto text-[11px] font-mono">
           {#each qaScenes() as [date, conv]}

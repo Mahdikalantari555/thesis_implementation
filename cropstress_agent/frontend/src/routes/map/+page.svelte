@@ -20,16 +20,26 @@
     { id: 'savi', key: 'layers.savi' },
     { id: 'ndmi', key: 'layers.ndmi' },
     { id: 'ndwi', key: 'layers.ndwi' },
+    { id: 'ndre', key: 'layers.ndre' },
     { id: 'lst', key: 'layers.lst' },
+    { id: 'fmask', key: 'layers.fmask' },
+    { id: 'vv', key: 'layers.vv' },
+    { id: 'vh', key: 'layers.vh' },
+    { id: 'vh_vv', key: 'layers.vhVv' },
+    { id: 's1_rgb', key: 'layers.s1Rgb' },
     { id: 'anomaly', key: 'layers.anomaly' }
   ] as const;
 
+  const QA_MODES = ['flags_only', 'strict_cloud', 'spatial_outlier_cloud'] as const;
+
   let scenes: any[] = [];
   let fields: any[] = [];
+  let configured = true;
   let fieldsGeo: any = null;
   let anomaliesGeo: any = null;
   let date = '';
   let layer = 'ndvi';
+  let qaMode = 'flags_only';
   let selectedField: string | null = null;
   let inspect: any = null;
   let inspecting = false;
@@ -68,10 +78,11 @@
   onMount(async () => {
     try {
       const [sc, fl] = await Promise.all([api.scenes(), api.fields()]);
-      scenes = sc.scenes;
-      fields = fl.fields;
+      configured = sc.configured !== false;
+      scenes = sc.scenes || [];
+      fields = fl.fields || [];
       date = scenes[scenes.length - 1]?.date || '';
-      applySceneExtent(scenes[0]);
+      applySceneExtent(scenes.find((s) => s.date === date) || scenes[0]);
       fieldsGeo = {
         type: 'FeatureCollection',
         features: fields.map((f) => ({
@@ -112,7 +123,11 @@
     if (!date) return;
     inspecting = true;
     try {
-      inspect = { lon: ev.detail.lon, lat: ev.detail.lat, data: await api.inspect(date, ev.detail.lon, ev.detail.lat) };
+      inspect = {
+        lon: ev.detail.lon,
+        lat: ev.detail.lat,
+        data: await api.inspect(date, ev.detail.lon, ev.detail.lat, { qa_mode: qaMode })
+      };
     } catch (e: any) {
       inspect = { lon: ev.detail.lon, lat: ev.detail.lat, error: e.message };
     } finally { inspecting = false; }
@@ -163,7 +178,17 @@
       <span class="sr-only">{$t('workspace.acquisitionDate')}</span>
       <select class="input text-xs py-1.5 font-mono" bind:value={date} aria-label={$t('workspace.acquisitionDate')}>
         {#each scenes as s}
-          <option value={s.date}>{s.date}{s.quality?.flag && s.quality.flag !== 'good' ? ` ⚠ ${s.quality.flag}` : ''}</option>
+          <option value={s.date}>
+            {s.date}{s.sensor ? ` [${s.sensor}]` : ''}{s.quality?.flag && s.quality.flag !== 'good' && s.quality.flag !== 'clear' ? ` ⚠ ${s.quality.flag}` : ''}
+          </option>
+        {/each}
+      </select>
+    </label>
+    <label class="flex items-center gap-1.5">
+      <span class="text-[11px] text-dim">{$t('map.qaModeLabel')}</span>
+      <select class="input text-xs py-1.5 font-mono" bind:value={qaMode} aria-label={$t('map.qaModeLabel')}>
+        {#each QA_MODES as qm}
+          <option value={qm}>{$t(`qaModes.${qm}`)}</option>
         {/each}
       </select>
     </label>
@@ -175,12 +200,19 @@
     {#if mapNotice}<span class="text-[11px] text-warn">{mapNotice}</span>{/if}
   </div>
 
+  {#if !configured && scenes.length === 0}
+    <div class="mx-3 mt-2 panel p-3 text-xs text-dim flex items-center justify-between gap-3 flex-wrap">
+      <span>{$t('map.unconfiguredHint')}</span>
+      <a class="btn-primary text-xs" href="/settings">{$t('overview.openSettings')}</a>
+    </div>
+  {/if}
+
   <div class="flex-1 flex flex-col lg:flex-row min-h-0">
     <!-- The map keeps a usable height on narrow screens; the inspector stacks
          below it instead of squeezing the canvas to a sliver. -->
     <div class="relative p-2 min-w-0 flex-1 min-h-[340px] lg:min-h-0">
       <MapView
-        {date} {layer} {fieldsGeo} {anomaliesGeo} {sceneBounds} {mapLocale}
+        {date} {layer} {qaMode} {fieldsGeo} {anomaliesGeo} {sceneBounds} {mapLocale}
         selectedField={selectedField}
         on:inspect={onInspect}
         on:selectField={onSelectField}
@@ -223,18 +255,31 @@
         <div class="panel p-2.5 text-[11px] text-warn">{inspect.error}</div>
       {:else if inspect?.data}
         {@const d = inspect.data}
+        {@const derivedSet = new Set(d.derived_bands || [])}
+        {@const quarantinedKeys = Object.keys(d.quarantined_bands || {})}
         <div class="panel p-2.5 space-y-1.5">
-          <div class="text-xs font-semibold">{$t('map.pixelReadout', { date })}</div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold">{$t('map.pixelReadout', { date })}</span>
+            {#if d.sensor}<span class="chip text-[10px] border border-border text-dim font-mono">{d.sensor}</span>{/if}
+          </div>
           <div class="text-[10px] font-mono text-dim" dir="ltr">
             {$t('map.rowCol', { row: d.row, col: d.col })} · {$t('map.xy', { x: fmt(d.x, 1), y: fmt(d.y, 1) })} · {d.crs}<br />
             {$t('map.lonLat', { lon: inspect.lon.toFixed(5), lat: inspect.lat.toFixed(5) })}
             {#if d.field_id}{$t('map.fieldInline', { id: d.field_id })}{:else}{$t('map.outsideFields')}{/if}
           </div>
+          {#if quarantinedKeys.length}
+            <div class="text-[10px] text-warn border border-warn/30 bg-warn/5 rounded px-2 py-1">
+              {$t('map.quarantinedNotice', { bands: quarantinedKeys.join(', ') })}
+            </div>
+          {/if}
           <table class="w-full text-[11px] font-mono">
             {#each Object.entries(d.values || {}) as [k, v]}
               <tr class="border-t border-border/50">
-                <td class="py-0.5 text-dim">{k}</td>
-                <td class="py-0.5 text-end">{fmt(v, k === 'lst' ? 2 : 4)}</td>
+                <td class="py-0.5 text-dim">
+                  {k}
+                  {#if derivedSet.has(k)}<span class="text-[9px] text-dim/70 ms-1">({$t('map.derivedTag')})</span>{/if}
+                </td>
+                <td class="py-0.5 text-end">{fmt(v, k === 'lst' || k === 'vv' || k === 'vh' || k === 'vh_vv' ? 2 : 4)}</td>
               </tr>
             {/each}
           </table>

@@ -85,11 +85,20 @@ class AgentServices:
         self.ctx.engine.warm()
 
     def apply_settings(self, new_settings: Settings) -> None:
-        """Apply validated runtime settings to the live process.
-
-        LLM and vision credentials take effect immediately; the data provider
-        and path settings still need a restart because open handles are cached.
-        """
+        """Apply validated runtime settings to the live process."""
+        provider_keys = (
+            "data_provider",
+            "geo_data_engine_root",
+            "fields_geojson",
+            "qa_filter_mode",
+            "qa_convention",
+            "data_product",
+            "demo_data_root",
+        )
+        provider_changed = any(
+            getattr(self.settings, k, None) != getattr(new_settings, k, None)
+            for k in provider_keys
+        )
         for key, value in vars(new_settings).items():
             setattr(self.settings, key, value)
         if self._ctx is None:
@@ -97,10 +106,23 @@ class AgentServices:
         from ..llm import LLMClient
         from .vision import VisionService
 
+        if provider_changed:
+            from ..providers.factory import create_provider
+            from ..detection.engine import AnomalyEngine
+            from ..perception import EvidenceRenderer
+            from .tools import build_registry
+
+            self.ctx.provider = create_provider(self.settings)
+            self.ctx.engine = AnomalyEngine(self.ctx.provider, cache_dir=self.settings.cache_dir)
+            self.ctx.evidence = EvidenceRenderer(self.ctx.provider, evidence_dir=self.settings.evidence_dir)
+            self.ctx.registry = build_registry(self.ctx)
+
         self.ctx.llm = LLMClient(self.settings)
         report_gen = getattr(self.ctx, "report_generator", None)
         if report_gen is not None:
             report_gen.llm = self.ctx.llm
+            if provider_changed:
+                report_gen.engine = self.ctx.engine
         self.ctx.vision = VisionService(
             self.settings, evidence_dir=self.settings.evidence_dir
         )

@@ -2,7 +2,8 @@
 
 All methods return one raw score per sample (higher = more anomalous).
 Scores are converted to percentile ranks before ensembling so heterogeneous
-scales become comparable. Everything is deterministic given ``seed``.
+scales become comparable. Absent or unassessable entries remain ``NaN``,
+never fabricated as zeros. Everything is deterministic given ``seed``.
 """
 
 from __future__ import annotations
@@ -16,11 +17,12 @@ DEFAULT_SEED = 42
 
 
 def _nan_cols(X: np.ndarray) -> np.ndarray:
-    """Replace NaNs with the column median (0 if the column is all-NaN)."""
+    """Replace NaNs with the column median (0 if the column is all-NaN) for sklearn."""
     X = np.asarray(X, dtype=np.float64)
     if not np.isnan(X).any():
         return X
-    med = np.nanmedian(X, axis=0)
+    with np.errstate(invalid="ignore"):
+        med = np.nanmedian(X, axis=0)
     med = np.where(np.isfinite(med), med, 0.0)
     inds = np.where(np.isnan(X))
     X = X.copy()
@@ -29,17 +31,16 @@ def _nan_cols(X: np.ndarray) -> np.ndarray:
 
 
 def percentile_rank(scores: np.ndarray, valid: Optional[np.ndarray] = None) -> np.ndarray:
-    """Rank scores into [0, 1] (average ranks for ties). NaN -> 0."""
+    """Rank scores into (0, 1] (average ranks for ties). Absent/invalid -> NaN."""
     scores = np.asarray(scores, dtype=np.float64)
-    out = np.zeros_like(scores)
-    mask = np.isfinite(scores) if valid is None else (valid & np.isfinite(scores))
+    out = np.full(scores.shape, np.nan, dtype=np.float64)
+    mask = np.isfinite(scores) if valid is None else (np.asarray(valid, dtype=bool) & np.isfinite(scores))
     if mask.sum() == 0:
         return out
     vals = scores[mask]
     order = vals.argsort()
     ranks = np.empty_like(vals, dtype=np.float64)
     ranks[order] = np.arange(1, len(vals) + 1, dtype=np.float64)
-    # average ties
     _, inv, counts = np.unique(vals, return_inverse=True, return_counts=True)
     if len(counts) < len(vals):
         cum = np.cumsum(counts)
@@ -51,18 +52,26 @@ def percentile_rank(scores: np.ndarray, valid: Optional[np.ndarray] = None) -> n
 
 
 def robust_zscore(X: np.ndarray, valid: Optional[np.ndarray] = None) -> np.ndarray:
-    """Max absolute robust z-score across features (median/MAD scaling)."""
+    """Max absolute robust z-score across features (median/MAD scaling).
+
+    Rows with no finite features (or marked invalid) receive ``NaN``.
+    """
     X = np.asarray(X, dtype=np.float64)
-    med = np.nanmedian(X, axis=0)
-    mad = np.nanmedian(np.abs(X - med), axis=0)
-    scale = 1.4826 * mad
-    scale = np.where(scale < EPS, np.nanstd(X, axis=0) + EPS, scale)
-    z = np.abs((X - med) / (scale + EPS))
+    if X.shape[1] == 0:
+        return np.full(X.shape[0], np.nan, dtype=np.float64)
     with np.errstate(invalid="ignore"):
+        med = np.nanmedian(X, axis=0)
+        mad = np.nanmedian(np.abs(X - med), axis=0)
+        std = np.nanstd(X, axis=0)
+    scale = 1.4826 * mad
+    scale = np.where(np.isfinite(scale) & (scale >= EPS), scale, std)
+    safe_scale = np.where(np.isfinite(scale) & (scale >= EPS), scale, np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = np.abs((X - med) / safe_scale)
         zmax = np.nanmax(z, axis=1)
-    zmax = np.where(np.isfinite(zmax), zmax, 0.0)
+    zmax = np.where(np.isfinite(zmax), zmax, np.nan)
     if valid is not None:
-        zmax = np.where(valid, zmax, 0.0)
+        zmax = np.where(np.asarray(valid, dtype=bool), zmax, np.nan)
     return zmax
 
 
@@ -79,7 +88,6 @@ def isolation_forest_scores(
         n_jobs=1,
     )
     clf.fit(Xc)
-    # score_samples: the more anomalous, the lower -> negate
     return -clf.score_samples(Xc)
 
 
@@ -89,13 +97,7 @@ def lof_scores(
     n_neighbors: int = 20,
     max_fit: int = 4000,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Return LOF scores plus the estimator/fallback actually used.
-
-    ``fallback`` is ``None`` only when fitted LOF scores were returned without
-    repair. A fit/``score_samples`` failure returns zero scores and an explicit
-    marker; callers must propagate this record rather than describing the zeros
-    as fitted LOF output.
-    """
+    """Return LOF scores plus the estimator/fallback actually used."""
     from sklearn.neighbors import LocalOutlierFactor
 
     Xc = _nan_cols(X)
@@ -126,22 +128,19 @@ def lof_scores(
     try:
         clf.fit(fit_X)
         scores = np.asarray(clf.score_samples(Xc), dtype=np.float64)
-    except Exception as exc:  # estimator boundary: failure is returned as provenance
+    except Exception as exc:
         provenance.update(
             estimator="zero_scores",
             fallback="zero_scores",
             reason=f"{type(exc).__name__}: {exc}"[:400],
         )
         return np.zeros(n), provenance
-    # Guard against numerical blow-ups on points far outside the training
-    # support (they carry no useful ranking information).
     finite = np.isfinite(scores)
     if not finite.all():
-        fill = np.median(scores[finite]) if finite.any() else 0.0
-        scores = np.where(finite, scores, fill)
+        scores = np.where(finite, scores, np.nan)
         provenance.update(
-            fallback="finite_median_fill",
-            reason=f"replaced {int((~finite).sum())} non-finite score(s)",
+            fallback="nonfinite_to_nan",
+            reason=f"marked {int((~finite).sum())} non-finite score(s) as absent (NaN)",
         )
     return scores, provenance
 
@@ -202,12 +201,12 @@ def robust_mahalanobis_scores(
     d = np.asarray(d, dtype=np.float64)
     finite = np.isfinite(d)
     if not finite.all():
-        d = np.where(finite, d, 0.0)
+        d = np.where(finite, d, np.nan)
         prior = provenance.get("fallback")
         provenance["fallback"] = (
-            f"{prior}+nonfinite_to_zero" if prior else "nonfinite_to_zero"
+            f"{prior}+nonfinite_to_nan" if prior else "nonfinite_to_nan"
         )
-        detail = f"replaced {int((~finite).sum())} non-finite distance(s)"
+        detail = f"marked {int((~finite).sum())} non-finite distance(s) as absent (NaN)"
         provenance["reason"] = (
             f"{provenance['reason']}; {detail}" if provenance.get("reason") else detail
         )
@@ -219,15 +218,7 @@ def causal_temporal_deviation_scores(
     valid_dates: Optional[np.ndarray] = None,
     min_history: int = 2,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Past-only robust temporal scores with leave-current-date-out baselines.
-
-    For row ``i``, statistics use only valid rows ``< i``. The current row and
-    every future row are excluded, so appending a later acquisition cannot
-    alter an earlier score. A score is ``NaN`` (absent) when the current scene
-    is not QA-valid, fewer than ``min_history`` finite prior observations exist
-    for that patch, or historical spread cannot be estimated. ``history_n``
-    records the number of finite baseline observations for every date/patch.
-    """
+    """Past-only robust temporal scores with leave-current-date-out baselines."""
     s = np.asarray(series, dtype=np.float64)
     if s.ndim != 2:
         raise ValueError("series must be (n_dates, n_samples)")
@@ -280,84 +271,64 @@ def temporal_deviation_scores(
     series: np.ndarray,
     valid_dates: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Compatibility wrapper for causal past-only temporal scores."""
     scores, _history_n = causal_temporal_deviation_scores(series, valid_dates)
     return scores
 
 
 def temporal_trend_slopes(series: np.ndarray, x: np.ndarray) -> np.ndarray:
-    """Least-squares slope per sample over coordinates ``x`` (e.g. day-of-year).
-
-    NaNs are ignored per sample. Returns (n_samples,) slopes.
-    """
+    """Least-squares slope per sample over coordinates ``x``. Undefined -> NaN."""
     s = np.asarray(series, dtype=np.float64)
     x = np.asarray(x, dtype=np.float64)
     n_d, n_s = s.shape
-    slopes = np.zeros(n_s)
-    xm = x.mean()
-    den = float(((x - xm) ** 2).sum())
-    if den < EPS:
+    slopes = np.full(n_s, np.nan, dtype=np.float64)
+    if n_d < 2:
+        return slopes
+    xm = np.nanmean(x) if np.isfinite(x).any() else np.nan
+    if not np.isfinite(xm):
         return slopes
     for i in range(n_s):
         col = s[:, i]
-        m = np.isfinite(col)
+        m = np.isfinite(col) & np.isfinite(x)
         if m.sum() < 2:
             continue
         xc = x[m] - x[m].mean()
         yc = col[m] - col[m].mean()
         d2 = float((xc ** 2).sum())
-        slopes[i] = float((xc * yc).sum() / d2) if d2 > EPS else 0.0
+        if d2 > EPS:
+            slopes[i] = float((xc * yc).sum() / d2)
     return slopes
 
 
 def spatial_deviation_scores(grid: np.ndarray) -> np.ndarray:
-    """Deviation of each cell from its 8-neighbour ring median.
-
-    Parameters
-    ----------
-    grid:
-        2-D array of values (NaN allowed).
-
-    Returns
-    -------
-    2-D array of |robust z| against the neighbour ring (0 where undefined).
-    """
+    """Deviation of each cell from its 8-neighbour ring median (NaN when undefined)."""
     from scipy.ndimage import generic_filter
 
     g = np.asarray(grid, dtype=np.float64)
-    h, w = g.shape
 
     def _ring_z(window: np.ndarray) -> float:
-        # generic_filter passes a flattened neighbourhood; centre is last
         center = window[len(window) // 2]
         if not np.isfinite(center):
-            return 0.0
+            return np.nan
         ring = np.delete(window, len(window) // 2)
         ring = ring[np.isfinite(ring)]
         if ring.size < 3:
-            return 0.0
-        med = np.median(ring)
-        mad = np.median(np.abs(ring - med))
+            return np.nan
+        med = float(np.median(ring))
+        mad = float(np.median(np.abs(ring - med)))
         scale = 1.4826 * mad
         if scale < EPS:
-            scale = np.std(ring)
+            scale = float(np.std(ring))
         if scale < EPS:
-            return 0.0
-        return float(abs(center - med) / (scale + EPS))
+            return 0.0 if abs(float(center) - med) < EPS else np.nan
+        return float(abs(float(center) - med) / scale)
 
-    # generic_filter with size 3 operates on 3x3 flattened windows (center idx 4)
-    out = generic_filter(g, _ring_z, size=3, mode="nearest")
-    out = np.where(np.isfinite(out), out, 0.0)
-    # Cells without enough context (borders handled by mode='nearest')
-    out[~np.isfinite(g)] = 0.0
+    out = generic_filter(g, _ring_z, size=3, mode="constant", cval=np.nan)
+    out[~np.isfinite(g)] = np.nan
     return out
 
 
 def block_reduce(arr: np.ndarray, patch_size: int, func=np.nanmean) -> Tuple[np.ndarray, np.ndarray]:
-    """Reduce a 2-D array to non-overlapping patch aggregates.
-
-    Returns (patch_values (rows*cols,), valid_fraction (rows*cols,)).
-    """
+    """Reduce a 2-D array to non-overlapping patch aggregates."""
     a = np.asarray(arr, dtype=np.float64)
     h, w = a.shape
     hr, wr = h // patch_size, w // patch_size

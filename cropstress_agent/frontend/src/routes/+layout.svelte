@@ -75,7 +75,9 @@
             {$t('app.tagline')}
           </div>
         </div>
-        {#if synthetic === true}
+        {#if $providerProvenance === 'unconfigured'}
+          <span class="chip bg-panel2 text-dim border border-border ms-2">{$t('provenance.unconfiguredBadge')}</span>
+        {:else if synthetic === true}
           <span class="chip bg-warn/10 text-warn border border-warn/30 ms-2">{$t('provenance.syntheticBadge')}</span>
         {:else if synthetic === false}
           <span class="chip bg-accent/10 text-accent border border-accent/30 ms-2">{$t('provenance.realBadge')}</span>
@@ -84,10 +86,13 @@
       <div class="flex items-center gap-3 text-xs text-dim font-mono">
         {#if $health}
           <span class="hidden lg:flex items-center gap-1.5">
-            <span class="inline-block w-2 h-2 rounded-full {$health.status === 'ok' ? 'bg-accent' : 'bg-warn'}"></span>
-            {$health.status === 'ok' ? $t('health.ok') : $t('health.offline')}
+            <span class="inline-block w-2 h-2 rounded-full {$health.status === 'ok' ? 'bg-accent' : $health.status === 'unconfigured' ? 'bg-dim' : 'bg-warn'}"></span>
+            {$health.status === 'ok' || $health.status === 'unconfigured' ? $t('health.ok') : $t('health.offline')}
           </span>
           <span class="hidden xl:inline">{$t('health.provider', { name: $health.provider?.name || '—' })}</span>
+          {#if $health.qa_filter_mode}
+            <span class="hidden xl:inline">{$health.qa_filter_mode}</span>
+          {/if}
           <span class="hidden xl:inline">
             {$health.llm?.configured
               ? $t('health.llm', { model: $health.llm.model || '—' })
@@ -147,7 +152,9 @@
   </main>
 
   <footer class="border-t border-border px-4 py-2.5 text-[11px] text-dim flex flex-wrap gap-x-6 gap-y-1 justify-between">
-    {#if synthetic === true}
+    {#if $providerProvenance === 'unconfigured'}
+      <span>{$t('provenance.unconfiguredFooter')}</span>
+    {:else if synthetic === true}
       <span>
         {$t('provenance.syntheticPrefix')}
         <span class="text-warn">{$t('provenance.syntheticEmphasis')}</span>

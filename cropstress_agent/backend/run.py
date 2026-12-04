@@ -27,8 +27,18 @@ def main() -> None:
 
     import uvicorn
 
-    app = create_app(settings)
-    uvicorn.run(app, host=host, port=port, log_level=settings.log_level.lower(), reload=args.reload)
+    if args.reload:
+        uvicorn.run(
+            "app.api:create_app",
+            factory=True,
+            host=host,
+            port=port,
+            log_level=settings.log_level.lower(),
+            reload=True,
+        )
+    else:
+        app = create_app(settings)
+        uvicorn.run(app, host=host, port=port, log_level=settings.log_level.lower(), reload=False)
 
 
 if __name__ == "__main__":

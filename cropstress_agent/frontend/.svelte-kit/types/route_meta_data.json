@@ -1,0 +1,36 @@
+{
+	"/": [
+		"src/routes/+layout.ts",
+		"src/routes/+layout.ts"
+	],
+	"/annotations": [
+		"src/routes/+layout.ts"
+	],
+	"/console": [
+		"src/routes/+layout.ts"
+	],
+	"/data-sources": [
+		"src/routes/+layout.ts"
+	],
+	"/expert": [
+		"src/routes/+layout.ts"
+	],
+	"/history": [
+		"src/routes/+layout.ts"
+	],
+	"/map": [
+		"src/routes/+layout.ts"
+	],
+	"/memory": [
+		"src/routes/+layout.ts"
+	],
+	"/settings": [
+		"src/routes/+layout.ts"
+	],
+	"/validation": [
+		"src/routes/+layout.ts"
+	],
+	"/workspace": [
+		"src/routes/+layout.ts"
+	]
+}

@@ -191,7 +191,7 @@ def test_data_sources(client):
     assert body["provider"]["synthetic"] is True
     assert body["detection"]["clustering_used"] is False
     assert "robust_zscore" in body["detection"]["methods"]
-    assert body["indices"]["registry_version"] == "2.0.0"
+    assert body["indices"]["registry_version"] == "2.1.0"
     assert body["indices"]["definitions"]["savi"]["params"] == {"L": 0.5}
     conventions = set(body["qa"]["convention_by_scene"].values())
     assert conventions == {"demo_categorical"}

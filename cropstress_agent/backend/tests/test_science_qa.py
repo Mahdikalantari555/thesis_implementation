@@ -11,8 +11,11 @@ import numpy as np
 import pytest
 
 from app.science.qa import (
+    HLS_FMASK_V2_NODATA,
     QA_CONVENTIONS,
+    QA_FILTER_MODES,
     QAMaskConfig,
+    decode_hls_fmask_v2,
     decode_qa_pixel,
     default_config,
     resolve_convention,
@@ -178,8 +181,9 @@ def test_resolve_convention_precedence():
 def test_resolve_convention_rejects_unknown():
     assert set(QA_CONVENTIONS) == {
         "landsat_c2_qa_pixel", "demo_categorical", "sentinel2_scl",
-        "hls_fmask", "none",
+        "hls_fmask", "hls_fmask_v2", "none",
     }
+    assert set(QA_FILTER_MODES) == {"flags_only", "strict_cloud", "spatial_outlier_cloud"}
 
 
 def test_resolve_convention_gde_band_hints():
@@ -188,6 +192,7 @@ def test_resolve_convention_gde_band_hints():
     assert resolve_convention(band_name="scl") == "sentinel2_scl"
     assert resolve_convention(band_name="fmask") == "hls_fmask"
     assert resolve_convention(band_unit="fmask_hls") == "hls_fmask"
+    assert resolve_convention(band_unit="fmask_hls_v2") == "hls_fmask_v2"
     # qa60 is supplementary cloud-probability bits, not a validity mask.
     assert resolve_convention(band_name="qa60") == "none"
 
@@ -231,3 +236,65 @@ def test_invalid_config_rejected():
         QAMaskConfig(invalid_bits=("volcano",))
     with pytest.raises(ValueError):
         QAMaskConfig(min_confidence="extreme")
+    with pytest.raises(ValueError):
+        QAMaskConfig(convention="hls_fmask_v2", qa_filter_mode="invalid_mode")
+
+
+# --------------------------------------------------------------------------- #
+# HLS v2.0 bitwise Fmask (snow NEVER masked; 3 qa_filter_mode policies)
+# --------------------------------------------------------------------------- #
+
+
+def test_decode_hls_fmask_v2_bits_and_aot_ignored():
+    # bit1 cloud (2), bit2 adj (4), bit3 shadow (8), bit4 snow (16), bit5 water (32), bits6-7 AOT (64|128), 255 nodata
+    arr = np.array([0, 2, 4, 8, 16, 32, 64 | 128, HLS_FMASK_V2_NODATA], dtype=np.uint8)
+    d = decode_hls_fmask_v2(arr)
+    assert d["cloud"].tolist() == [False, True, False, False, False, False, False, False]
+    assert d["cloud_adjacent"].tolist() == [False, False, True, False, False, False, False, False]
+    assert d["cloud_shadow"].tolist() == [False, False, False, True, False, False, False, False]
+    assert d["snow"].tolist() == [False, False, False, False, True, False, False, False]
+    assert d["water"].tolist() == [False, False, False, False, False, True, False, False]
+    assert d["nodata"].tolist() == [False, False, False, False, False, False, False, True]
+    # AOT bits (64|128) are clear land
+    assert bool(d["clear"][0]) and bool(d["clear"][6]) and not bool(d["clear"][1]) and not bool(d["clear"][7])
+
+
+def test_hls_fmask_v2_modes_and_snow_never_masked():
+    # Pixels: [clear, cloud, adjacent, shadow, snow, water, nodata]
+    qa = np.array([0, 2, 4, 8, 16, 32, 255], dtype=np.uint8)
+
+    # flags_only (default): keeps cloud, adjacent, shadow, snow, water valid; masks only 255 nodata
+    m_flags = valid_mask(qa, default_config("hls_fmask_v2", qa_filter_mode="flags_only"))
+    assert m_flags.tolist() == [True, True, True, True, True, True, False]
+
+    # strict_cloud: masks cloud/adjacent/shadow, NEVER masks snow (bit 4)
+    m_strict = valid_mask(qa, default_config("hls_fmask_v2", qa_filter_mode="strict_cloud"))
+    assert m_strict.tolist() == [True, False, False, False, True, True, False]
+
+    # water masked only when explicitly requested
+    m_water = valid_mask(
+        qa,
+        QAMaskConfig(convention="hls_fmask_v2", invalid_bits=(), qa_filter_mode="flags_only", invalidate_water=True),
+    )
+    assert m_water.tolist() == [True, True, True, True, True, False, False]
+
+
+def test_hls_fmask_v2_spatial_outlier_cloud_mode():
+    # 10 pixels: 8 clear neighbors around ~0.05 reflectance,
+    # 1 flagged cloud pixel that looks normal (0.055 -> retained),
+    # 1 flagged cloud pixel that is a strong bright outlier (0.85 -> masked),
+    # 1 snow-flagged bright pixel (0.85 -> NEVER masked even though bright!).
+    qa = np.array([0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 16], dtype=np.uint8)
+    blue = np.array([0.04, 0.05, 0.06, 0.05, 0.045, 0.055, 0.05, 0.048, 0.055, 0.85, 0.85], dtype=np.float64)
+    cfg = default_config("hls_fmask_v2", qa_filter_mode="spatial_outlier_cloud")
+    m = valid_mask(qa, cfg, spectral_bands={"blue": blue})
+    assert m[:8].all()
+    assert bool(m[8]) is True    # benign false-positive cloud retained
+    assert bool(m[9]) is False   # true spectral outlier cloud masked
+    assert bool(m[10]) is True   # snow bit 4 NEVER masked
+
+    rec = summarize_qa(qa, cfg, spectral_bands={"blue": blue})
+    assert rec["convention"] == "hls_fmask_v2"
+    assert rec["cloud_fraction_source"] == "fmask_v2"
+    assert rec["snow_fraction"] == pytest.approx(1.0 / 11.0, abs=1e-5)
+    assert rec["cloud_fraction"] == pytest.approx(2.0 / 11.0, abs=1e-5)

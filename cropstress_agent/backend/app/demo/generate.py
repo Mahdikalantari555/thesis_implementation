@@ -120,7 +120,14 @@ def generate(
     manifest_path = root / "manifest.json"
     if manifest_path.exists() and not force:
         with open(manifest_path, "r", encoding="utf-8") as fh:
-            return json.load(fh)
+            existing = json.load(fh)
+        if (
+            existing.get("seed") == seed
+            and existing.get("width") == width
+            and existing.get("height") == height
+            and (dates is None or existing.get("dates") == list(dates))
+        ):
+            return existing
 
     import rasterio
     from affine import Affine
@@ -440,9 +447,9 @@ def generate(
         lst = np.where(qa == 1, lst - 10.0, lst)  # cold cloud tops
         lst = np.where(qa == 2, 0.0, lst)
 
-        # invalid pixels -> nodata conventions
-        ndvi = np.where(qa == 2, -9999.0, ndvi)
-        ndmi = np.where(qa == 2, -9999.0, ndmi)
+        # invalid pixels -> nodata conventions (int16 sentinel -32768 fits int16 cleanly)
+        ndvi = np.where(qa == 2, -3.2768, ndvi)
+        ndmi = np.where(qa == 2, -3.2768, ndmi)
         for b in bands:
             bands[b] = np.where(qa == 2, 0.0, bands[b])
 
@@ -475,8 +482,8 @@ def generate(
         band_entries = []
         for b in ("blue", "green", "red", "nir", "swir1", "swir2"):
             band_entries.append(write_band(b, bands[b], "uint16", 0.0001, 0.0, "reflectance"))
-        band_entries.append(write_band("ndvi", ndvi, "int16", 0.0001, -9999.0, "index"))
-        band_entries.append(write_band("ndmi", ndmi, "int16", 0.0001, -9999.0, "index"))
+        band_entries.append(write_band("ndvi", ndvi, "int16", 0.0001, -32768.0, "index"))
+        band_entries.append(write_band("ndmi", ndmi, "int16", 0.0001, -32768.0, "index"))
         # LST intentionally absent on the first date (optional-band demo)
         if date != DEFAULT_DATES[0] or dates[0] != DEFAULT_DATES[0] or t > 0:
             band_entries.append(write_band("lst", lst, "uint16", 0.01, 0.0, "K"))

@@ -10,12 +10,19 @@
     { id: 'false_color', key: 'layers.falseColor' },
     { id: 'ndvi', key: 'layers.ndvi' },
     { id: 'ndmi', key: 'layers.ndmi' },
+    { id: 'ndre', key: 'layers.ndre' },
     { id: 'lst', key: 'layers.lstShort' },
+    { id: 'fmask', key: 'layers.fmask' },
+    { id: 'vv', key: 'layers.vv' },
+    { id: 'vh', key: 'layers.vh' },
+    { id: 'vh_vv', key: 'layers.vhVv' },
+    { id: 's1_rgb', key: 'layers.s1Rgb' },
     { id: 'anomaly', key: 'layers.anomalyShort' }
   ] as const;
 
   const TYPES = ['spectral_anomaly', 'ndvi_trend_deviation', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
 
+  let configured = true;
   let scenes: any[] = [];
   let fields: any[] = [];
   let fieldsGeo: any = null;
@@ -43,9 +50,10 @@
   onMount(async () => {
     try {
       const [sc, fl, an] = await Promise.all([api.scenes(), api.fields(), api.anomalies()]);
-      scenes = sc.scenes;
-      fields = fl.fields;
-      anomalies = an.anomalies;
+      configured = sc.configured !== false;
+      scenes = sc.scenes || [];
+      fields = fl.fields || [];
+      anomalies = an.anomalies || [];
       allAnomalies = an.anomalies || [];
       crossDateLoaded = true;
       const latestWithRegions = [...scenes].reverse().find((s) => allAnomalies.some((a) => a.date === s.date));
@@ -164,7 +172,7 @@
         <select class="input w-full font-mono text-xs" bind:value={date} on:change={selectDate}>
           {#each scenes as s}
             <option value={s.date}>
-              {s.date}{s.quality?.flag !== 'good' ? ` ⚠ ${s.quality?.flag}` : ''}
+              {s.date}{s.sensor ? ` [${s.sensor}]` : ''}{s.quality?.flag && s.quality.flag !== 'good' && s.quality.flag !== 'clear' ? ` ⚠ ${s.quality.flag}` : ''}
             </option>
           {/each}
         </select>
@@ -286,6 +294,13 @@
           on:selectAnomaly={(e) => (selectedAnomaly = e.detail)}
           on:hoverAnomaly={() => {}}
         />
+      {/if}
+
+      {#if !configured && scenes.length === 0}
+        <div class="absolute top-14 start-3 panel px-3 py-2 text-[11px] text-dim bg-bg/90 backdrop-blur max-w-sm flex items-center gap-2">
+          <span>{$t('map.unconfiguredHint')}</span>
+          <a class="text-accent underline shrink-0" href="/settings">{$t('overview.openSettings')}</a>
+        </div>
       {/if}
 
       {#if boundsNotice}

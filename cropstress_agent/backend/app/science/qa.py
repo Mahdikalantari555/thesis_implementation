@@ -1,41 +1,21 @@
 """Sensor-aware quality-assurance (QA) decoding.
 
-The most important convention is Landsat Collection 2 Level-2 ``QA_PIXEL``,
-which is a **bitmask** — not a categorical class value. This module provides
-a dedicated bitwise decoder plus configurable masking, and keeps decoders for
-other conventions strictly separate: Landsat bit rules must never be applied
-to unrelated quality bands such as Sentinel-2 ``SCL`` or the synthetic demo
-flag band.
-
-Conventions
------------
-``landsat_c2_qa_pixel``
-    Landsat Collection 2 Level-2 ``QA_PIXEL`` (uint16 bitmask).
-    Bits: 0 fill, 1 dilated cloud, 2 cirrus, 3 cloud, 4 cloud shadow,
-    5 snow, 6 clear, 7 water. Two-bit confidence fields (00 none, 01 low,
-    10 medium, 11 high): cloud 8–9, cloud shadow 10–11, snow 12–13,
-    cirrus 14–15.
-``demo_categorical``
-    Synthetic demo generator convention (uint8): 0 clear, 1 cloud,
-    2 missing observation, 3 water/road (excluded from detection).
-``sentinel2_scl``
-    Sentinel-2 scene classification layer (uint8 categorical):
-    0 no-data, 1 saturated/defective, 2 dark area, 3 cloud shadow,
-    4 vegetation, 5 bare soil, 6 water, 7 cloud low probability,
-    8 cloud medium probability, 9 cloud high probability, 10 thin cirrus,
-    11 snow.
-``none``
-    No QA band available: every non-NoData pixel is valid.
-
-All decoders return, alongside the boolean valid mask, a decision record
-(convention, configuration, per-condition counts, valid fraction) that
-callers persist as provenance metadata.
+Supports:
+- ``landsat_c2_qa_pixel``: Landsat Collection 2 Level-2 QA_PIXEL (uint16 bitmask)
+- ``hls_fmask_v2``: HLS v2.0 uint8 bitmask (bit1 cloud, bit2 adjacent,
+  bit3 shadow, bit4 snow, bit5 water, bits6-7 AOT ignored, 255 nodata).
+  Supports configurable ``qa_filter_mode`` (``flags_only`` default,
+  ``strict_cloud``, ``spatial_outlier_cloud``); **snow (bit 4) is NEVER masked**.
+- ``hls_fmask``: Legacy categorical HLS Fmask (0..5)
+- ``sentinel2_scl``: Sentinel-2 SCL categorical (0..11)
+- ``demo_categorical``: Synthetic demo categorical (0..3)
+- ``none``: No QA band available (finite pixels valid)
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -61,25 +41,24 @@ LANDSAT_C2_CONFIDENCE_FIELDS: Dict[str, Tuple[int, int]] = {
     "cirrus": (14, 15),
 }
 
+# HLS v2.0 uint8 bitmask layout (bits 6-7 AOT ignored; 255 = nodata)
+HLS_FMASK_V2_BITS: Dict[str, int] = {
+    "cirrus_reserved": 0,
+    "cloud": 1,
+    "cloud_adjacent": 2,
+    "cloud_shadow": 3,
+    "snow": 4,
+    "water": 5,
+}
+HLS_FMASK_V2_NODATA = 255
+
 CONFIDENCE_LEVELS: Dict[int, str] = {0: "none", 1: "low", 2: "medium", 3: "high"}
 CONFIDENCE_RANK: Dict[str, int] = {"none": 0, "low": 1, "medium": 2, "high": 3}
 
-# Sentinel-2 SCL class codes considered invalid by default (no-data,
-# saturated/defective, cloud shadow, medium/high cloud probability, thin
-# cirrus, snow). Configurable via ``QAMaskConfig.invalid_classes``.
 S2_SCL_DEFAULT_INVALID: Tuple[int, ...] = (0, 1, 3, 8, 9, 10, 11)
-
-# Synthetic demo convention: only 0 (clear) is a valid observation.
 DEMO_DEFAULT_INVALID: Tuple[int, ...] = (1, 2, 3)
-
-# HLS Fmask (v4+) class codes considered invalid by default: 1 invalid,
-# 2 cloud, 3 cloud shadow, 4 snow. Class 0 = valid; class 5 (water) stays
-# valid by default — matching the bitmask conventions, where water is a
-# real observation of a non-field surface and field masks handle exclusion
-# (``invalidate_water=True`` adds class 5).
 HLS_FMASK_DEFAULT_INVALID: Tuple[int, ...] = (1, 2, 3, 4)
 
-# Water class per categorical convention (used when invalidate_water=True).
 CATEGORICAL_WATER_CLASS: Dict[str, int] = {
     "demo_categorical": 3,
     "sentinel2_scl": 6,
@@ -91,36 +70,20 @@ QA_CONVENTIONS: Tuple[str, ...] = (
     "demo_categorical",
     "sentinel2_scl",
     "hls_fmask",
+    "hls_fmask_v2",
     "none",
+)
+
+QA_FILTER_MODES: Tuple[str, ...] = (
+    "flags_only",
+    "strict_cloud",
+    "spatial_outlier_cloud",
 )
 
 
 @dataclass(frozen=True)
 class QAMaskConfig:
-    """Configurable bitwise/categorical masking decisions.
-
-    Parameters
-    ----------
-    convention:
-        One of :data:`QA_CONVENTIONS`.
-    invalid_bits:
-        Bitmask conditions that invalidate a pixel whenever the bit is set
-        (Landsat convention only).
-    confidence_conditions:
-        Conditions whose 2-bit confidence field additionally invalidates a
-        pixel when the confidence is >= ``min_confidence`` (applies even if
-        the primary bit is not set — e.g. dilated cloud with high cloud
-        confidence).
-    min_confidence:
-        Minimum confidence level name ("none"/"low"/"medium"/"high").
-    invalidate_water:
-        Whether the water bit/class invalidates a pixel. Default False:
-        water is a valid observation of a non-field surface; field masks
-        handle exclusion.
-    invalid_classes:
-        Explicit class codes invalidating a pixel for categorical
-        conventions (``demo_categorical``, ``sentinel2_scl``).
-    """
+    """Configurable bitwise/categorical masking decisions."""
 
     convention: str = "landsat_c2_qa_pixel"
     invalid_bits: Tuple[str, ...] = (
@@ -135,6 +98,7 @@ class QAMaskConfig:
     min_confidence: str = "medium"
     invalidate_water: bool = False
     invalid_classes: Tuple[int, ...] = ()
+    qa_filter_mode: str = "flags_only"
 
     def __post_init__(self) -> None:
         if self.convention not in QA_CONVENTIONS:
@@ -151,6 +115,10 @@ class QAMaskConfig:
             raise ValueError(
                 f"min_confidence must be one of {sorted(CONFIDENCE_RANK)}, got '{self.min_confidence}'"
             )
+        if self.qa_filter_mode not in QA_FILTER_MODES:
+            raise ValueError(
+                f"qa_filter_mode must be one of {QA_FILTER_MODES}, got '{self.qa_filter_mode}'"
+            )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -160,20 +128,34 @@ class QAMaskConfig:
             "min_confidence": self.min_confidence,
             "invalidate_water": bool(self.invalidate_water),
             "invalid_classes": list(self.invalid_classes),
+            "qa_filter_mode": self.qa_filter_mode,
         }
 
 
-def default_config(convention: str) -> QAMaskConfig:
+def default_config(convention: str, qa_filter_mode: str = "flags_only") -> QAMaskConfig:
     """Sensible default mask configuration for a convention."""
+    mode = (qa_filter_mode or "flags_only").strip().lower()
+    if mode not in QA_FILTER_MODES:
+        raise ValueError(f"Unknown qa_filter_mode '{qa_filter_mode}'. Known: {QA_FILTER_MODES}")
     if convention == "landsat_c2_qa_pixel":
-        return QAMaskConfig(convention=convention)
+        return QAMaskConfig(convention=convention, qa_filter_mode=mode)
     if convention == "sentinel2_scl":
-        return QAMaskConfig(convention=convention, invalid_classes=S2_SCL_DEFAULT_INVALID)
+        return QAMaskConfig(
+            convention=convention, invalid_classes=S2_SCL_DEFAULT_INVALID, qa_filter_mode=mode
+        )
     if convention == "demo_categorical":
-        return QAMaskConfig(convention=convention, invalid_classes=DEMO_DEFAULT_INVALID)
+        return QAMaskConfig(
+            convention=convention, invalid_classes=DEMO_DEFAULT_INVALID, qa_filter_mode=mode
+        )
     if convention == "hls_fmask":
-        return QAMaskConfig(convention=convention, invalid_classes=HLS_FMASK_DEFAULT_INVALID)
-    return QAMaskConfig(convention="none")
+        return QAMaskConfig(
+            convention=convention, invalid_classes=HLS_FMASK_DEFAULT_INVALID, qa_filter_mode=mode
+        )
+    if convention == "hls_fmask_v2":
+        return QAMaskConfig(
+            convention=convention, invalid_bits=(), qa_filter_mode=mode
+        )
+    return QAMaskConfig(convention="none", qa_filter_mode=mode)
 
 
 # --------------------------------------------------------------------------- #
@@ -182,30 +164,131 @@ def default_config(convention: str) -> QAMaskConfig:
 
 
 def decode_qa_pixel(qa: np.ndarray) -> Dict[str, np.ndarray]:
-    """Decode a Landsat Collection 2 ``QA_PIXEL`` array into named flags.
-
-    Returns a dict with:
-
-    - one boolean array per bit condition (``fill`` … ``water``),
-    - one integer array per confidence field (``cloud_confidence`` …
-      ``cirrus_confidence``) with levels 0–3,
-    - ``nodata``: True where the input was NaN (NoData in the QA band),
-    - ``qa_raw``: the integer values used for decoding (NaN → 0).
-
-    The input may be an integer or float array; float NaN (produced by the
-    provider's nodata handling) is flagged as ``nodata`` and decoded as 0
-    so downstream masks treat it as invalid regardless of bit logic.
-    """
+    """Decode a Landsat Collection 2 ``QA_PIXEL`` array into named flags."""
     arr = np.asarray(qa)
     nodata = ~np.isfinite(arr) if not np.issubdtype(arr.dtype, np.integer) else np.zeros(arr.shape, bool)
-    qa_int = np.where(np.isfinite(np.asarray(arr, dtype=np.float64)), arr, 0).astype(np.int64)
+    valid_raw = ~nodata
+    qa_int = np.where(valid_raw, np.asarray(arr, dtype=np.float64), 0).astype(np.int64)
 
     out: Dict[str, np.ndarray] = {"nodata": nodata, "qa_raw": qa_int}
     for name, bit in LANDSAT_C2_BITS.items():
-        out[name] = ((qa_int >> bit) & 1).astype(bool)
+        out[name] = valid_raw & (((qa_int >> bit) & 1).astype(bool))
     for name, (lo, _hi) in LANDSAT_C2_CONFIDENCE_FIELDS.items():
-        out[f"{name}_confidence"] = (qa_int >> lo) & 3
+        out[f"{name}_confidence"] = np.where(valid_raw, (qa_int >> lo) & 3, 0)
     return out
+
+
+# --------------------------------------------------------------------------- #
+# HLS v2.0 uint8 bitwise Fmask decoder
+# --------------------------------------------------------------------------- #
+
+
+def decode_hls_fmask_v2(qa: np.ndarray) -> Dict[str, np.ndarray]:
+    """Decode HLS v2.0 uint8 bitwise Fmask.
+
+    Bits:
+      1 (2)  : cloud
+      2 (4)  : cloud_adjacent
+      3 (8)  : cloud_shadow
+      4 (16) : snow (never masked operationally; bright soil commission errors)
+      5 (32) : water
+      6-7    : AOT (ignored)
+      255    : fill / nodata
+    """
+    arr = np.asarray(qa)
+    finite = np.isfinite(arr) if not np.issubdtype(arr.dtype, np.integer) else np.ones(arr.shape, dtype=bool)
+    qa_int = np.where(finite, np.asarray(arr, dtype=np.float64), float(HLS_FMASK_V2_NODATA)).astype(np.int64)
+    nodata = (~finite) | (qa_int == HLS_FMASK_V2_NODATA)
+    valid_raw = ~nodata
+
+    out: Dict[str, np.ndarray] = {"nodata": nodata, "qa_raw": qa_int}
+    for name, bit in HLS_FMASK_V2_BITS.items():
+        out[name] = valid_raw & (((qa_int >> bit) & 1).astype(bool))
+    out["any_cloud_flag"] = out["cloud"] | out["cloud_adjacent"] | out["cloud_shadow"]
+    out["clear"] = valid_raw & (~out["any_cloud_flag"]) & (~out["snow"])
+    return out
+
+
+def spatial_cloud_outlier_mask(
+    spectral_bands: Optional[Mapping[str, np.ndarray]],
+    candidate_cloud: np.ndarray,
+    clear_mask: np.ndarray,
+    *,
+    z_thresh: float = 3.0,
+    min_clear: int = 5,
+) -> np.ndarray:
+    """Identify flagged cloud pixels that are true spectral outliers vs clear scene neighbors.
+
+    Returns a boolean mask (True = outlier cloud to mask). If fewer than
+    ``min_clear`` clear reference pixels exist or no spectral band matches,
+    returns an all-False mask (preserving pixels like ``flags_only``).
+    """
+    cand = np.asarray(candidate_cloud, dtype=bool)
+    clear = np.asarray(clear_mask, dtype=bool)
+    if not spectral_bands or not np.any(cand) or int(np.count_nonzero(clear)) < min_clear:
+        return np.zeros(cand.shape, dtype=bool)
+
+    ref_names = [b for b in ("blue", "red", "swir1") if b in spectral_bands]
+    if not ref_names:
+        ref_names = [b for b in spectral_bands.keys()][:2]
+    if not ref_names:
+        return np.zeros(cand.shape, dtype=bool)
+
+    max_z = np.zeros(cand.shape, dtype=np.float64)
+    any_band_used = False
+    for name in ref_names:
+        arr = np.asarray(spectral_bands[name], dtype=np.float64)
+        if arr.shape != cand.shape:
+            continue
+        clr_vals = arr[clear & np.isfinite(arr)]
+        if clr_vals.size < min_clear:
+            continue
+        med = float(np.median(clr_vals))
+        mad = float(np.median(np.abs(clr_vals - med)))
+        scale = 1.4826 * mad
+        if scale <= 1e-6:
+            scale = float(np.std(clr_vals))
+        if scale <= 1e-6:
+            continue
+        any_band_used = True
+        with np.errstate(invalid="ignore"):
+            z = np.abs(arr - med) / scale
+        z = np.where(np.isfinite(z), z, 0.0)
+        max_z = np.maximum(max_z, z)
+
+    if not any_band_used:
+        return np.zeros(cand.shape, dtype=bool)
+    return cand & (max_z >= float(z_thresh))
+
+
+def _hls_fmask_v2_valid_mask(
+    qa: np.ndarray,
+    config: QAMaskConfig,
+    spectral_bands: Optional[Mapping[str, np.ndarray]] = None,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    decoded = decode_hls_fmask_v2(qa)
+    invalid = decoded["nodata"].copy()
+    reasons: Dict[str, np.ndarray] = {"nodata": decoded["nodata"].copy()}
+
+    if config.invalidate_water:
+        invalid |= decoded["water"]
+        reasons["water"] = decoded["water"]
+
+    mode = config.qa_filter_mode
+    if mode == "strict_cloud":
+        cloud_cond = decoded["cloud"] | decoded["cloud_adjacent"] | decoded["cloud_shadow"]
+        invalid |= cloud_cond
+        reasons["cloud"] = decoded["cloud"]
+        reasons["cloud_adjacent"] = decoded["cloud_adjacent"]
+        reasons["cloud_shadow"] = decoded["cloud_shadow"]
+    elif mode == "spatial_outlier_cloud":
+        cand = decoded["cloud"] | decoded["cloud_adjacent"] | decoded["cloud_shadow"]
+        clear_ref = (~decoded["nodata"]) & (~cand) & (~decoded["water"])
+        outliers = spatial_cloud_outlier_mask(spectral_bands, cand, clear_ref)
+        invalid |= outliers
+        reasons["spatial_outlier_cloud"] = outliers
+    # flags_only: only nodata (plus optional water) invalidated; snow NEVER masked in any mode.
+    return ~invalid, {"masks": reasons, "decoded": decoded}
 
 
 def _landsat_valid_mask(qa: np.ndarray, config: QAMaskConfig) -> Tuple[np.ndarray, Dict[str, np.ndarray]]:
@@ -235,20 +318,20 @@ def _landsat_valid_mask(qa: np.ndarray, config: QAMaskConfig) -> Tuple[np.ndarra
 def _categorical_valid_mask(qa: np.ndarray, invalid_classes: Sequence[int]) -> Tuple[np.ndarray, Dict[str, Any]]:
     arr = np.asarray(qa)
     nodata = ~np.isfinite(arr) if not np.issubdtype(arr.dtype, np.integer) else np.zeros(arr.shape, bool)
-    classes = np.where(np.isfinite(np.asarray(arr, dtype=np.float64)), arr, -1).astype(np.int64)
+    classes = np.where(~nodata, np.asarray(arr, dtype=np.float64), -1).astype(np.int64)
     invalid = nodata.copy()
     if invalid_classes:
         invalid |= np.isin(classes, list(invalid_classes))
     return ~invalid, {"masks": {"nodata": nodata}, "classes": classes}
 
 
-def valid_mask(qa: Optional[np.ndarray], config: QAMaskConfig) -> np.ndarray:
-    """Boolean valid-observation mask for a QA array under ``config``.
-
-    ``qa=None`` (convention ``none`` / missing QA band) yields an all-True
-    mask of unknown shape — callers must handle shape separately; pass an
-    array whenever possible.
-    """
+def valid_mask(
+    qa: Optional[np.ndarray],
+    config: QAMaskConfig,
+    *,
+    spectral_bands: Optional[Mapping[str, np.ndarray]] = None,
+) -> np.ndarray:
+    """Boolean valid-observation mask for a QA array under ``config``."""
     if config.convention == "none":
         if qa is None:
             raise ValueError("valid_mask needs a QA array to derive its shape")
@@ -260,6 +343,9 @@ def valid_mask(qa: Optional[np.ndarray], config: QAMaskConfig) -> np.ndarray:
         raise ValueError(f"QA array required for convention '{config.convention}'")
     if config.convention == "landsat_c2_qa_pixel":
         mask, _ = _landsat_valid_mask(qa, config)
+        return mask
+    if config.convention == "hls_fmask_v2":
+        mask, _ = _hls_fmask_v2_valid_mask(qa, config, spectral_bands=spectral_bands)
         return mask
     # categorical conventions
     classes: Tuple[int, ...] = tuple(config.invalid_classes)
@@ -278,11 +364,7 @@ def valid_mask(qa: Optional[np.ndarray], config: QAMaskConfig) -> np.ndarray:
 
 
 def cloud_mask(qa: np.ndarray, convention: str) -> Optional[np.ndarray]:
-    """Cloud/shadow mask under the declared QA convention.
-
-    Returns ``None`` for ``none``/unknown conventions. The mapping is based on
-    documented QA bits/classes, never inferred from observed values.
-    """
+    """Cloud/shadow mask under the declared QA convention."""
     arr = np.asarray(qa)
     if convention == "landsat_c2_qa_pixel":
         decoded = decode_qa_pixel(arr)
@@ -292,6 +374,9 @@ def cloud_mask(qa: np.ndarray, convention: str) -> Optional[np.ndarray]:
             | decoded["cloud"]
             | decoded["cloud_shadow"]
         )
+    if convention == "hls_fmask_v2":
+        decoded = decode_hls_fmask_v2(arr)
+        return decoded["cloud"] | decoded["cloud_adjacent"] | decoded["cloud_shadow"]
     finite = np.isfinite(np.asarray(arr, dtype=np.float64))
     classes = np.where(finite, arr, -1).astype(np.int64)
     if convention == "demo_categorical":
@@ -303,12 +388,13 @@ def cloud_mask(qa: np.ndarray, convention: str) -> Optional[np.ndarray]:
     return None
 
 
-def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
-    """Provenance summary: configuration + per-condition fractions.
-
-    Safe on empty arrays. Used for scene metadata, inspection panels, and
-    export provenance records.
-    """
+def summarize_qa(
+    qa: np.ndarray,
+    config: QAMaskConfig,
+    *,
+    spectral_bands: Optional[Mapping[str, np.ndarray]] = None,
+) -> Dict[str, Any]:
+    """Provenance summary: configuration + per-condition fractions."""
     arr = np.asarray(qa)
     n = int(arr.size)
     source_by_convention = {
@@ -316,6 +402,7 @@ def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
         "demo_categorical": "qa_categorical",
         "sentinel2_scl": "scl",
         "hls_fmask": "fmask",
+        "hls_fmask_v2": "fmask_v2",
     }
     record: Dict[str, Any] = {
         "convention": config.convention,
@@ -333,18 +420,37 @@ def summarize_qa(qa: np.ndarray, config: QAMaskConfig) -> Dict[str, Any]:
         fractions = {}
         for name in LANDSAT_C2_BITS:
             fractions[name] = round(float(decoded[name].mean()), 6)
+        fractions["nodata"] = round(float(decoded["nodata"].mean()), 6)
         for name in LANDSAT_C2_CONFIDENCE_FIELDS:
             levels, counts = np.unique(decoded[f"{name}_confidence"], return_counts=True)
             fractions[f"{name}_confidence"] = {
                 CONFIDENCE_LEVELS[int(lv)]: round(float(c / n), 6) for lv, c in zip(levels, counts)
             }
         record["condition_fractions"] = fractions
+        record["snow_fraction"] = fractions["snow"]
+    elif config.convention == "hls_fmask_v2":
+        mask, detail = _hls_fmask_v2_valid_mask(arr, config, spectral_bands=spectral_bands)
+        decoded = detail["decoded"]
+        fractions = {
+            "cloud": round(float(decoded["cloud"].mean()), 6),
+            "cloud_adjacent": round(float(decoded["cloud_adjacent"].mean()), 6),
+            "cloud_shadow": round(float(decoded["cloud_shadow"].mean()), 6),
+            "snow": round(float(decoded["snow"].mean()), 6),
+            "water": round(float(decoded["water"].mean()), 6),
+            "nodata": round(float(decoded["nodata"].mean()), 6),
+        }
+        record["condition_fractions"] = fractions
+        record["snow_fraction"] = fractions["snow"]
     else:
-        mask, _detail = valid_mask(arr, config), None
+        mask = valid_mask(arr, config)
         if config.convention != "none":
-            classes = arr if np.issubdtype(np.asarray(arr).dtype, np.integer) else np.nan_to_num(arr, nan=-1).astype(np.int64)
-            levels, counts = np.unique(classes, return_counts=True)
+            finite = np.isfinite(np.asarray(arr, dtype=np.float64)) if not np.issubdtype(arr.dtype, np.integer) else np.ones(arr.shape, dtype=bool)
+            finite_vals = np.asarray(arr[finite], dtype=np.int64)
+            levels, counts = np.unique(finite_vals, return_counts=True)
             record["class_fractions"] = {int(lv): round(float(c / n), 6) for lv, c in zip(levels, counts)}
+            nodata_count = int(n - finite_vals.size)
+            if nodata_count > 0:
+                record["nodata_fraction"] = round(float(nodata_count / n), 6)
     clouds = cloud_mask(arr, config.convention)
     record["cloud_fraction"] = (
         round(float(clouds.mean()), 6) if clouds is not None else None
@@ -366,16 +472,7 @@ def resolve_convention(
     band_unit: Optional[str] = None,
     provider_default: Optional[str] = None,
 ) -> str:
-    """Resolve the QA convention for a scene/dataset.
-
-    Precedence: explicit per-scene metadata (``qa_convention``) → provider /
-    settings configuration → declared band hints (filename ``QA_PIXEL`` or a
-    bitmask unit implies the Landsat C2 decoder) → ``none``.
-
-    Value-based guessing is deliberately absent: a bitmask is never inferred
-    from observed integers, so categorical bands can never be misread as
-    Landsat QA_PIXEL.
-    """
+    """Resolve the QA convention for a scene/dataset."""
     candidates = [
         explicit,
         (dataset_metadata or {}).get("qa_convention"),
@@ -389,13 +486,14 @@ def resolve_convention(
                     f"Unknown qa_convention '{cand}'. Known: {QA_CONVENTIONS}"
                 )
             return cand_norm
-    # Declared band hints (metadata, not values).
     name = (band_name or "").strip().lower()
     unit = (band_unit or "").strip().lower()
     if name in ("qa_pixel", "qa_pixel_landsat") or unit in ("qa_bitmask", "bitmask", "qa_bitmask_landsat_c2"):
         return "landsat_c2_qa_pixel"
     if name == "scl" or unit == "scl_sentinel2":
         return "sentinel2_scl"
+    if unit in ("fmask_hls_v2", "hls_fmask_v2"):
+        return "hls_fmask_v2"
     if name == "fmask" or unit == "fmask_hls":
         return "hls_fmask"
     return "none"

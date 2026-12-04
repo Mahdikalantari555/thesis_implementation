@@ -18,23 +18,43 @@
     { id: 'rgb', key: 'layers.rgb' },
     { id: 'false_color', key: 'layers.falseColor' },
     { id: 'ndvi', key: 'layers.ndvi' },
+    { id: 'savi', key: 'layers.savi' },
     { id: 'ndmi', key: 'layers.ndmi' },
+    { id: 'ndwi', key: 'layers.ndwi' },
+    { id: 'ndre', key: 'layers.ndre' },
     { id: 'lst', key: 'layers.lstShort' },
+    { id: 'fmask', key: 'layers.fmask' },
+    { id: 'vv', key: 'layers.vv' },
+    { id: 'vh', key: 'layers.vh' },
+    { id: 'vh_vv', key: 'layers.vhVv' },
+    { id: 's1_rgb', key: 'layers.s1Rgb' },
     { id: 'anomaly', key: 'layers.anomalyShort' }
   ] as const;
 
-  const BAND_VARS = ['blue', 'green', 'red', 'nir', 'swir1', 'swir2', 'lst'];
-  const INDEX_VARS = ['ndvi', 'savi', 'ndmi', 'ndwi', 'evi', 'msi'];
+  const QA_MODES = ['flags_only', 'strict_cloud', 'spatial_outlier_cloud'] as const;
+  const CROPS = ['sugarcane', 'wheat', 'rice'] as const;
+
+  const OPTICAL_BAND_VARS = [
+    'blue', 'green', 'red', 'nir', 'nir_narrow',
+    'rededge1', 'rededge2', 'rededge3', 'swir1', 'swir2', 'lst'
+  ];
+  const OPTICAL_INDEX_VARS = ['ndvi', 'savi', 'ndmi', 'ndwi', 'evi', 'msi', 'ndre'];
+  const SAR_VARS = ['vv', 'vh', 'vh_vv'];
+  const ALL_VARS = [...OPTICAL_BAND_VARS, ...OPTICAL_INDEX_VARS, ...SAR_VARS];
+
   const VAR_COLORS: Record<string, string> = {
     blue: '#60a5fa', green: '#4ade80', red: '#f87171', nir: '#c084fc',
+    nir_narrow: '#d8b4fe', rededge1: '#fb7185', rededge2: '#f43f5e', rededge3: '#e11d48',
     swir1: '#fbbf24', swir2: '#fb923c', lst: '#f472b6',
     ndvi: '#35d0a5', savi: '#2dd4bf', ndmi: '#38bdf8', ndwi: '#818cf8',
-    evi: '#a3e635', msi: '#fca5a5'
+    evi: '#a3e635', msi: '#fca5a5', ndre: '#10b981',
+    vv: '#38bdf8', vh: '#a78bfa', vh_vv: '#f59e0b'
   };
   const WX_VARS = ['temperature_2m_mean', 'precipitation_sum', 'relative_humidity_2m_mean',
                    'vpd_kpa', 'et0_fao_evapotranspiration', 'wind_speed_10m_max'];
 
   let mode: 'pixel' | 'field' = 'pixel';
+  let configured = true;
   let scenes: any[] = [];
   let allAnomalies: any[] = [];
   let anomaliesLoaded = false;
@@ -43,6 +63,8 @@
   let fieldsGeo: any = null;
   let date = '';
   let layer = 'ndvi';
+  let qaMode = 'flags_only';
+  let blind = false;
   /** WGS84 only — projected raster.bounds never reaches MapLibre. */
   let sceneBounds: [number, number, number, number] | null = null;
   let boundsNotice = '';
@@ -51,15 +73,27 @@
   let hist: any = null;          // pixel or field history response
   let loading = false;
   let error = '';
-  let activeVars: string[] = ['ndvi', 'ndmi', 'red', 'nir', 'lst'];
+  let activeVars: string[] = ['ndvi', 'ndmi', 'ndre', 'vv', 'vh'];
   let wxWindow = '7';
   let includeWeather = true;
   let includeDetection = true;
 
-  // annotation form
-  let taxonomy: any = { labels: [], causes: [] };
+  // Cycle extraction & QA ablation
+  let cycleCrop: 'sugarcane' | 'wheat' | 'rice' = 'sugarcane';
+  let cyclesRes: any = null;
+  let cyclesLoading = false;
+  let ablationRes: any = null;
+  let ablationLoading = false;
+
+  // annotation form (legacy + two-axis)
+  let taxonomy: any = {
+    labels: [], causes: [],
+    observed_statuses: [], agronomic_interpretations: [], evidence_sources: []
+  };
   let form = {
-    label: 'uncertain', cause: '', confidence: 0.7, notes: '',
+    label: 'uncertain', cause: '',
+    observed_status: '', agronomic_interpretation: '', evidence_source: '',
+    confidence: 0.7, notes: '',
     annotator: 'expert-1', scope: 'single' as 'single' | 'interval' | 'full',
     dateStart: '', dateEnd: ''
   };
@@ -68,14 +102,16 @@
   let annotDetail: any = null;
   let exporting = false;
   let exportMsg = '';
+  let exportDownloadUrl = '';
 
   onMount(async () => {
     try {
       const [sc, fl, tax, an] = await Promise.all([
         api.scenes(), api.fields(), api.annotationTaxonomy(), api.anomalies()
       ]);
-      scenes = sc.scenes;
-      fields = fl.fields;
+      configured = sc.configured !== false;
+      scenes = sc.scenes || [];
+      fields = fl.fields || [];
       taxonomy = tax;
       allAnomalies = an.anomalies || [];
       anomaliesLoaded = true;
@@ -119,11 +155,14 @@
   }
 
   async function loadPixel(lon: number, lat: number) {
-    loading = true; error = '';
+    loading = true; error = ''; cyclesRes = null; ablationRes = null;
     try {
       hist = await api.pixelHistory({
-        lon, lat, variables: [...BAND_VARS, ...INDEX_VARS].join(','),
-        include_weather: includeWeather, include_detection: includeDetection
+        lon, lat, variables: ALL_VARS.join(','),
+        include_weather: includeWeather,
+        include_detection: blind ? false : includeDetection,
+        blind,
+        qa_mode: qaMode
       });
       selectedField = lastFieldId(hist) || selectedField;
       form.dateStart = form.dateEnd = latestInSceneDate(hist) || '';
@@ -133,16 +172,43 @@
   }
 
   async function loadField(fieldId: string) {
-    loading = true; error = '';
+    loading = true; error = ''; ablationRes = null;
     try {
       hist = await api.fieldHistory({
-        field_id: fieldId, variables: [...BAND_VARS, ...INDEX_VARS].join(','),
-        include_weather: includeWeather, include_detection: includeDetection
+        field_id: fieldId, variables: ALL_VARS.join(','),
+        include_weather: includeWeather,
+        include_detection: blind ? false : includeDetection,
+        blind,
+        qa_mode: qaMode
       });
       form.dateStart = form.dateEnd = latestInSceneDate(hist) || '';
+      await loadCycles(fieldId);
     } catch (e: any) {
       hist = null; error = e.message;
     } finally { loading = false; }
+  }
+
+  async function loadCycles(fieldId: string) {
+    cyclesLoading = true;
+    try {
+      cyclesRes = await api.extractCycles({ field_id: fieldId, crop: cycleCrop, qa_mode: qaMode });
+    } catch {
+      cyclesRes = null;
+    } finally { cyclesLoading = false; }
+  }
+
+  async function triggerQaAblation() {
+    if (!hist || hist.entity?.type !== 'field') return;
+    ablationLoading = true;
+    try {
+      ablationRes = await api.qaAblation({ field_id: hist.entity.field_id, crop: cycleCrop });
+    } catch (e: any) {
+      error = e.message;
+    } finally { ablationLoading = false; }
+  }
+
+  function ablationRows(): Array<[string, any]> {
+    return Object.entries(ablationRes?.results || {});
   }
 
   function lastFieldId(h: any): string | null {
@@ -211,6 +277,15 @@
   function fieldStat(v: string, date: string): any {
     return (hist?.series?.[v] || []).find((x: any) => x.date === date) || null;
   }
+  function smoothedPoints() {
+    if (!cyclesRes?.timeline) return [];
+    return (cyclesRes.timeline || []).map((r: any) => ({
+      date: r.date,
+      value: r.ndvi_smoothed ?? null,
+      valid: true,
+      extra: msg('expert.cycleTau', { index: r.cycle_index, tau: fmt(r.tau, 2), days: r.elapsed_days })
+    }));
+  }
   function cloudPercent(scene: any): string {
     const fraction = scene?.quality?.cloud_fraction;
     return fraction == null || !Number.isFinite(Number(fraction))
@@ -253,9 +328,13 @@
       label: form.label,
       annotator: form.annotator || 'anonymous',
       confidence: form.confidence,
+      blind_review: blind,
       notes: form.notes || undefined
     };
     if (form.cause) payload.cause = form.cause;   // optional, never mandatory
+    if (form.observed_status) payload.observed_status = form.observed_status;
+    if (form.agronomic_interpretation) payload.agronomic_interpretation = form.agronomic_interpretation;
+    if (form.evidence_source) payload.evidence_source = form.evidence_source;
     if (form.scope === 'single') {
       payload.date_start = form.dateStart || undefined;
       payload.date_end = form.dateStart || undefined;
@@ -288,20 +367,30 @@
 
   async function exportPixels() {
     if (!hist) return;
-    exporting = true; exportMsg = '';
+    exporting = true; exportMsg = ''; exportDownloadUrl = '';
     try {
       const d = latestInSceneDate(hist);
       if (!d) { exportMsg = msg('expert.noExportDate'); return; }
       const res = await api.exportPixels({
         date: d,
         field_id: hist.entity?.type === 'field' ? hist.entity.field_id : (selectedField || undefined),
-        max_pixels: 20000
+        max_pixels: 20000,
+        include_detection: !blind,
+        qa_mode: qaMode
       });
       exportMsg =
         msg('expert.exportRows', { count: res.exported_rows }) +
         (res.truncated ? msg('expert.exportTruncated') : '') +
         ' ' + msg('expert.exportLabelsNote');
-      window.open(res.download_url, '_blank');
+      exportDownloadUrl = res.download_url;
+      if (typeof document !== 'undefined' && res.download_url) {
+        const a = document.createElement('a');
+        a.href = res.download_url;
+        a.download = res.filename || 'pixels.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
     } catch (e: any) {
       exportMsg = msg('expert.exportFailed', { error: e.message });
     } finally { exporting = false; }
@@ -332,25 +421,40 @@
     <select class="input text-xs py-1.5" bind:value={layer}>
       {#each LAYERS as l}<option value={l.id}>{$t(l.key)}</option>{/each}
     </select>
-    <select class="input text-xs py-1.5" bind:value={date}>
-      {#each scenes as s}<option value={s.date}>{s.date}</option>{/each}
+    <select class="input text-xs py-1.5 font-mono" bind:value={date}>
+      {#each scenes as s}<option value={s.date}>{s.date}{s.sensor ? ` [${s.sensor}]` : ''}</option>{/each}
     </select>
+    <select class="input text-xs py-1.5 font-mono" bind:value={qaMode} on:change={reload} aria-label={$t('expert.qaModeLabel')}>
+      {#each QA_MODES as qm}<option value={qm}>{$t(`qaModes.${qm}`)}</option>{/each}
+    </select>
+    <label class="text-xs flex items-center gap-1 {blind ? 'text-accent font-medium' : 'text-dim'}">
+      <input type="checkbox" bind:checked={blind} on:change={reload} /> {$t('expert.blindMode')}
+    </label>
     <label class="text-xs text-dim flex items-center gap-1">
       <input type="checkbox" bind:checked={includeWeather} on:change={reload} /> {$t('expert.weather')}
     </label>
-    <label class="text-xs text-dim flex items-center gap-1">
-      <input type="checkbox" bind:checked={includeDetection} on:change={reload} /> {$t('expert.detectionEvidence')}
-    </label>
+    {#if !blind}
+      <label class="text-xs text-dim flex items-center gap-1">
+        <input type="checkbox" bind:checked={includeDetection} on:change={reload} /> {$t('expert.detectionEvidence')}
+      </label>
+    {/if}
     <span class="text-[11px] text-dim">
       {mode === 'pixel' ? $t('expert.pixelHint') : $t('expert.fieldHint')}
     </span>
   </div>
 
+  {#if !configured && scenes.length === 0}
+    <div class="mx-3 mt-2 panel p-3 text-xs text-dim flex items-center justify-between gap-3 flex-wrap">
+      <span>{$t('expert.unconfiguredHint')}</span>
+      <a class="btn-primary text-xs" href="/settings">{$t('overview.openSettings')}</a>
+    </div>
+  {/if}
+
   <div class="flex-1 flex min-h-0">
     <!-- map -->
     <div class="w-[46%] min-w-[340px] relative p-2">
       <MapView
-        {date} {layer} {fieldsGeo} {sceneBounds} {mapLocale}
+        {date} {layer} {qaMode} {fieldsGeo} {sceneBounds} {mapLocale}
         selectedField={selectedField}
         on:inspect={onMapInspect}
         on:selectField={onSelectField}
@@ -370,6 +474,9 @@
     <!-- evidence panel -->
     <div class="flex-1 overflow-y-auto p-3 space-y-3 min-w-0">
       {#if error}<div class="panel border-warn/40 text-warn text-xs p-2">{error}</div>{/if}
+      {#if blind}
+        <div class="panel border-accent/40 bg-accent/5 text-accent text-xs p-2.5">{$t('expert.blindNotice')}</div>
+      {/if}
       <section class="panel p-3" aria-labelledby="cross-date-review-title">
         <div class="flex items-start justify-between gap-3 flex-wrap">
           <div>
@@ -386,7 +493,7 @@
                 <th class="text-start py-1 pe-3">{$t('expert.date')}</th>
                 <th class="text-start py-1 pe-3">{$t('expert.crossDateQa')}</th>
                 <th class="text-start py-1 pe-3">{$t('expert.crossDateCloud')}</th>
-                <th class="text-start py-1">{$t('expert.crossDateRegions')}</th>
+                {#if !blind}<th class="text-start py-1">{$t('expert.crossDateRegions')}</th>{/if}
               </tr>
             </thead>
             <tbody>
@@ -394,15 +501,18 @@
                 <tr class="border-b border-border/60 last:border-0">
                   <td class="py-1.5 pe-3">
                     <button class="font-mono text-accent hover:underline" aria-label={$t('expert.crossDateSelect', { date: s.date })} on:click={() => (date = s.date)}>{s.date}</button>
+                    {#if s.sensor}<span class="text-[10px] text-dim ms-1 font-mono">{s.sensor}</span>{/if}
                   </td>
-                  <td class="py-1.5 pe-3 font-mono">{s.quality?.flag || 'unknown'}</td>
+                  <td class="py-1.5 pe-3 font-mono">{s.quality?.flag || '—'}</td>
                   <td class="py-1.5 pe-3 font-mono">{cloudPercent(s)}</td>
-                  <td class="py-1.5 font-mono">
-                    {anomaliesLoaded && !anomaliesLoadFailed ? anomalyCountFor(s.date) : $t('expert.crossDateGap')}
-                  </td>
+                  {#if !blind}
+                    <td class="py-1.5 font-mono">
+                      {anomaliesLoaded && !anomaliesLoadFailed ? anomalyCountFor(s.date) : $t('expert.crossDateGap')}
+                    </td>
+                  {/if}
                 </tr>
               {:else}
-                <tr><td colspan="4" class="py-2 text-dim">{$t('expert.crossDateGap')}</td></tr>
+                <tr><td colspan={blind ? 3 : 4} class="py-2 text-dim">{$t('expert.crossDateGap')}</td></tr>
               {/each}
             </tbody>
           </table>
@@ -416,6 +526,8 @@
           {$t('expert.intro')}
         </div>
       {:else if hist}
+        {@const opticalActive = activeVars.filter((v) => !SAR_VARS.includes(v))}
+        {@const sarActive = activeVars.filter((v) => SAR_VARS.includes(v))}
         <!-- entity header -->
         <div class="panel p-3">
           <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -437,48 +549,182 @@
                 · {hist.provenance.coordinate_method || hist.provenance.aggregation}
                 · {$t('expert.dataset', { version: hist.provenance.dataset_version })} ·
                 {$t('expert.features', { version: hist.provenance.feature_version })}
+                · {hist.qa_mode || qaMode}
               </div>
             </div>
-            <button class="btn text-xs" on:click={exportPixels} disabled={exporting}>
-              {exporting ? $t('expert.exporting') : $t('expert.exportCsv')}
-            </button>
+            <div class="flex items-center gap-2">
+              <button class="btn text-xs" on:click={exportPixels} disabled={exporting}>
+                {exporting ? $t('expert.exporting') : $t('expert.exportCsv')}
+              </button>
+              {#if exportDownloadUrl}
+                <a class="btn-ghost text-xs" href={exportDownloadUrl} download>{$t('common.download')}</a>
+              {/if}
+            </div>
           </div>
           {#if exportMsg}<div class="text-[11px] text-dim mt-1">{exportMsg}</div>{/if}
           <div class="text-[11px] text-warn/90 mt-1">{hist.note}</div>
         </div>
 
-        <!-- variable toggles -->
-        <div class="panel p-2.5">
-          <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">{$t('expert.spectralBands')}</div>
-          <div class="flex flex-wrap gap-1 mb-2">
-            {#each BAND_VARS as v}
-              <button class="chip text-[11px] {activeVars.includes(v) ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-dim'}"
-                      on:click={() => toggleVar(v)}>{v.toUpperCase()}</button>
-            {/each}
+        <!-- variable toggles (Optical & Red-Edge vs SAR Backscatter) -->
+        <div class="panel p-2.5 space-y-2">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">{$t('expert.opticalGroup')} · {$t('expert.spectralBands')}</div>
+            <div class="flex flex-wrap gap-1 mb-2">
+              {#each OPTICAL_BAND_VARS as v}
+                <button class="chip text-[11px] {activeVars.includes(v) ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-dim'}"
+                        on:click={() => toggleVar(v)}>{v.toUpperCase()}</button>
+              {/each}
+            </div>
+            <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">
+              {$t('expert.derivedIndices', { version: hist.variables?.ndvi?.version || '2.1.0' })}
+            </div>
+            <div class="flex flex-wrap gap-1">
+              {#each OPTICAL_INDEX_VARS as v}
+                <button class="chip text-[11px] {activeVars.includes(v) ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-dim'}"
+                        on:click={() => toggleVar(v)}
+                        title={hist.variables?.[v]?.formula || ''}>{v.toUpperCase()}</button>
+              {/each}
+            </div>
           </div>
-          <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">
-            {$t('expert.derivedIndices', { version: hist.variables?.ndvi?.version || '2' })}
-          </div>
-          <div class="flex flex-wrap gap-1">
-            {#each INDEX_VARS as v}
-              <button class="chip text-[11px] {activeVars.includes(v) ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-dim'}"
-                      on:click={() => toggleVar(v)}
-                      title={hist.variables?.[v]?.formula || ''}>{v.toUpperCase()}</button>
-            {/each}
+          <div class="border-t border-border/60 pt-2">
+            <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">{$t('expert.sarGroup')}</div>
+            <div class="flex flex-wrap gap-1">
+              {#each SAR_VARS as v}
+                <button class="chip text-[11px] {activeVars.includes(v) ? 'border-accent/50 text-accent bg-accent/10' : 'border-border text-dim'}"
+                        on:click={() => toggleVar(v)}
+                        title={hist.variables?.[v]?.formula || ''}>{v.toUpperCase()}</button>
+              {/each}
+            </div>
           </div>
         </div>
 
-        <!-- charts -->
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
-          {#each activeVars as v}
-            <SeriesChart
-              label={v.toUpperCase() + (hist.variables?.[v]?.kind === 'derived_index' ? ` · ${hist.variables[v].formula || ''}` : '')}
-              unit={unitFor(v)}
-              color={VAR_COLORS[v] || '#35d0a5'}
-              points={pointsFor(v)}
-            />
-          {/each}
-        </div>
+        <!-- Optical & Red-Edge charts -->
+        {#if opticalActive.length}
+          <div class="space-y-1.5">
+            <div class="text-[10px] uppercase tracking-wider text-dim px-1">{$t('expert.opticalGroup')}</div>
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
+              {#each opticalActive as v}
+                <SeriesChart
+                  label={v.toUpperCase() + (hist.variables?.[v]?.kind === 'derived_index' ? ` · ${hist.variables[v].formula || ''}` : '')}
+                  unit={unitFor(v)}
+                  color={VAR_COLORS[v] || '#35d0a5'}
+                  points={pointsFor(v)}
+                />
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <!-- Sentinel-1 SAR charts -->
+        {#if sarActive.length}
+          <div class="space-y-1.5">
+            <div class="text-[10px] uppercase tracking-wider text-dim px-1">{$t('expert.sarGroup')}</div>
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
+              {#each sarActive as v}
+                <SeriesChart
+                  label={v.toUpperCase() + (hist.variables?.[v]?.formula ? ` · ${hist.variables[v].formula}` : '')}
+                  unit={unitFor(v)}
+                  color={VAR_COLORS[v] || '#38bdf8'}
+                  points={pointsFor(v)}
+                />
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <!-- Causal cycle extraction & QA ablation (field mode) -->
+        {#if hist.entity.type === 'field'}
+          <div class="panel p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-[10px] uppercase tracking-wider text-dim">{$t('expert.cyclesTitle')}</div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <label class="text-[11px] text-dim flex items-center gap-1">
+                  {$t('expert.cycleCrop')}
+                  <select class="input text-xs py-1" bind:value={cycleCrop} on:change={() => loadCycles(hist.entity.field_id)}>
+                    {#each CROPS as c}
+                      <option value={c}>
+                        {c === 'sugarcane' ? $t('expert.cropSugarcane') : c === 'wheat' ? $t('expert.cropWheat') : $t('expert.cropRice')}
+                      </option>
+                    {/each}
+                  </select>
+                </label>
+                <button class="btn-ghost text-xs" on:click={triggerQaAblation} disabled={ablationLoading}>
+                  {ablationLoading ? $t('expert.runningQaAblation') : $t('expert.runQaAblation')}
+                </button>
+              </div>
+            </div>
+            {#if cyclesLoading}
+              <div class="text-xs text-dim animate-pulse">{$t('common.loadingShort')}</div>
+            {:else if cyclesRes}
+              <SeriesChart
+                label={`NDVI (Whittaker · ${cyclesRes.crop})`}
+                unit=""
+                color="#a3e635"
+                points={smoothedPoints()}
+              />
+              <div class="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                {#each cyclesRes.cycles || [] as c}
+                  <span class="chip border border-border text-dim">
+                    {$t('expert.cycleTau', { index: c.cycle_index, tau: fmt(c.max_tau, 2), days: c.observed_span_days })}
+                    {#if c.overlong}<span class="text-warn ms-1">({$t('expert.cycleOverlong')})</span>{/if}
+                  </span>
+                {/each}
+              </div>
+              <div class="text-[11px] text-dim">{$t('expert.cycleBoundariesCount', { count: (cyclesRes.boundaries || []).length })}</div>
+              {#if (cyclesRes.boundaries || []).length === 0}
+                <div class="text-[11px] text-dim">{$t('expert.cycleNoBoundaries')}</div>
+              {:else}
+                <div class="space-y-1.5">
+                  {#each cyclesRes.boundaries as b}
+                    <div class="border border-border rounded px-2.5 py-1.5 text-[11px] font-mono space-y-0.5">
+                      <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span>{b.date} · ΔNDVI {fmt(b.drop_ndvi, 3)}</span>
+                        <span class="chip text-[10px] {b.status === 'final' ? 'border-accent/40 text-accent' : 'border-warn/40 text-warn'}">
+                          {b.status === 'final' ? $t('expert.cycleFinal') : $t('expert.cycleProvisional')}
+                        </span>
+                      </div>
+                      {#if b.disambiguation}
+                        <div class="text-[10px] text-dim">
+                          {$t('expert.cycleDisambig', {
+                            label: b.disambiguation.disambiguation_label,
+                            dvh: b.disambiguation.delta_vh_db ?? '—',
+                            dndmi: b.disambiguation.delta_ndmi ?? '—'
+                          })}
+                        </div>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
+
+            {#if ablationRes}
+              <div class="border-t border-border pt-2 space-y-1.5">
+                <div class="text-[10px] uppercase tracking-wider text-dim">{$t('expert.qaAblationTitle')}</div>
+                <table class="w-full text-[11px] font-mono">
+                  <thead>
+                    <tr class="text-dim text-start border-b border-border/60">
+                      <th class="py-1 pe-2">{$t('expert.qaAblationMode')}</th>
+                      <th class="py-1 pe-2">{$t('expert.qaAblationRetained')}</th>
+                      <th class="py-1 pe-2">{$t('expert.qaAblationMeanValid')}</th>
+                      <th class="py-1">{$t('expert.qaAblationMedianStd')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each ablationRows() as [qm, r]}
+                      <tr class="border-t border-border/40">
+                        <td class="py-1 pe-2">{qm}</td>
+                        <td class="py-1 pe-2">{r.retained_field_dates}/{r.total_field_dates}</td>
+                        <td class="py-1 pe-2">{fmt(r.mean_valid_pixel_fraction, 3)}</td>
+                        <td class="py-1">{fmt(r.median_within_field_ndvi_std, 4)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+          </div>
+        {/if}
 
         <!-- per-date observation table (QA + validity) -->
         <div class="panel p-2.5 overflow-x-auto">
@@ -578,72 +824,74 @@
           {/if}
         </div>
 
-        <!-- detection evidence -->
-        <div class="panel p-2.5">
-          <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">
-            {$t('expert.anomalyEvidence')} {hist.detection ? `· ${hist.detection.granularity || ''} · ${hist.detection.engine}` : ''}
-          </div>
-          <div class="text-[11px] text-warn/90 mb-2">
-            {$t('expert.anomalyWarning')}
-          </div>
-          {#if hist.entity.type === 'pixel'}
-            {#if detRows.length === 0}
-              <div class="text-[11px] text-dim">{$t('expert.noPatchEvidence')} {includeDetection ? '' : $t('expert.detectionOff')}</div>
+        <!-- detection evidence (hidden in blind review mode) -->
+        {#if !blind}
+          <div class="panel p-2.5">
+            <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">
+              {$t('expert.anomalyEvidence')} {hist.detection ? `· ${hist.detection.granularity || ''} · ${hist.detection.engine}` : ''}
+            </div>
+            <div class="text-[11px] text-warn/90 mb-2">
+              {$t('expert.anomalyWarning')}
+            </div>
+            {#if hist.entity.type === 'pixel'}
+              {#if detRows.length === 0}
+                <div class="text-[11px] text-dim">{$t('expert.noPatchEvidence')} {includeDetection ? '' : $t('expert.detectionOff')}</div>
+              {:else}
+                <table class="w-full text-[11px] font-mono">
+                  <thead><tr class="text-dim text-start">
+                    <th class="pe-2">{$t('expert.date')}</th><th class="pe-2">{$t('expert.granularity')}</th><th class="pe-2">{$t('expert.ensembleRank')}</th>
+                    <th class="pe-2">{$t('expert.support')}</th><th class="pe-2">{$t('expert.agreement')}</th><th class="pe-2">{$t('expert.flagged')}</th><th>{$t('expert.methodRanks')}</th>
+                  </tr></thead>
+                  <tbody>
+                    {#each detRows as o}
+                      <tr class="border-t border-border/60">
+                        <td class="pe-2">{o.date}</td>
+                        <td class="pe-2">{o.detection.granularity}</td>
+                        <td class="pe-2">{fmt(o.detection.ensemble_rank, 3)}</td>
+                        <td class="pe-2">{fmt(o.detection.support_rank, 3)}</td>
+                        <td class="pe-2">{o.detection.method_agreement}/{Object.keys(o.detection.method_ranks || {}).length}</td>
+                        <td class="pe-2">{o.detection.flagged ? '⚑' : '·'}</td>
+                        <td class="text-dim">
+                          {#each Object.entries(o.detection.method_ranks || {}) as [m, r]}
+                            <span class="me-2">{m.replace('_', ' ')}: {fmt(r, 3)}</span>
+                          {/each}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
             {:else}
-              <table class="w-full text-[11px] font-mono">
-                <thead><tr class="text-dim text-start">
-                  <th class="pe-2">{$t('expert.date')}</th><th class="pe-2">{$t('expert.granularity')}</th><th class="pe-2">{$t('expert.ensembleRank')}</th>
-                  <th class="pe-2">{$t('expert.support')}</th><th class="pe-2">{$t('expert.agreement')}</th><th class="pe-2">{$t('expert.flagged')}</th><th>{$t('expert.methodRanks')}</th>
-                </tr></thead>
-                <tbody>
-                  {#each detRows as o}
-                    <tr class="border-t border-border/60">
-                      <td class="pe-2">{o.date}</td>
-                      <td class="pe-2">{o.detection.granularity}</td>
-                      <td class="pe-2">{fmt(o.detection.ensemble_rank, 3)}</td>
-                      <td class="pe-2">{fmt(o.detection.support_rank, 3)}</td>
-                      <td class="pe-2">{o.detection.method_agreement}/{Object.keys(o.detection.method_ranks || {}).length}</td>
-                      <td class="pe-2">{o.detection.flagged ? '⚑' : '·'}</td>
-                      <td class="text-dim">
-                        {#each Object.entries(o.detection.method_ranks || {}) as [m, r]}
-                          <span class="me-2">{m.replace('_', ' ')}: {fmt(r, 3)}</span>
-                        {/each}
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              {#if fieldRegions.length === 0}
+                <div class="text-[11px] text-dim">{$t('expert.noFieldRegions')} {includeDetection ? '' : $t('expert.detectionOff')}</div>
+              {:else}
+                <table class="w-full text-[11px] font-mono">
+                  <thead><tr class="text-dim text-start">
+                    <th class="pe-2">{$t('expert.date')}</th><th class="pe-2">{$t('common.type_label')}</th><th class="pe-2">{$t('common.score_label')}</th>
+                    <th class="pe-2">{$t('common.confidence_label')}</th><th class="pe-2">{$t('common.persistence_label')}</th><th>{$t('common.note')}</th>
+                  </tr></thead>
+                  <tbody>
+                    {#each fieldRegions as r}
+                      <tr class="border-t border-border/60">
+                        <td class="pe-2">{r.date}</td>
+                        <td class="pe-2">{r.anomaly_type ? $t(dynamicKey(typeKey(r.anomaly_type))) : '—'}</td>
+                        <td class="pe-2">{fmt(r.score, 3)}</td>
+                        <td class="pe-2">{fmt(r.confidence, 2)}</td>
+                        <td class="pe-2">{r.persistence ?? '—'}</td>
+                        <td class="text-dim">{$t('expert.regionEvidence')}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+              {#if hist.tracklets?.length}
+                <div class="text-[11px] text-dim mt-1.5">
+                  {$t('expert.trackedRegions', { count: hist.tracklets.length })}
+                </div>
+              {/if}
             {/if}
-          {:else}
-            {#if fieldRegions.length === 0}
-              <div class="text-[11px] text-dim">{$t('expert.noFieldRegions')} {includeDetection ? '' : $t('expert.detectionOff')}</div>
-            {:else}
-              <table class="w-full text-[11px] font-mono">
-                <thead><tr class="text-dim text-start">
-                  <th class="pe-2">{$t('expert.date')}</th><th class="pe-2">{$t('common.type_label')}</th><th class="pe-2">{$t('common.score_label')}</th>
-                  <th class="pe-2">{$t('common.confidence_label')}</th><th class="pe-2">{$t('common.persistence_label')}</th><th>{$t('common.note')}</th>
-                </tr></thead>
-                <tbody>
-                  {#each fieldRegions as r}
-                    <tr class="border-t border-border/60">
-                      <td class="pe-2">{r.date}</td>
-                      <td class="pe-2">{r.anomaly_type ? $t(dynamicKey(typeKey(r.anomaly_type))) : '—'}</td>
-                      <td class="pe-2">{fmt(r.score, 3)}</td>
-                      <td class="pe-2">{fmt(r.confidence, 2)}</td>
-                      <td class="pe-2">{r.persistence ?? '—'}</td>
-                      <td class="text-dim">{$t('expert.regionEvidence')}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            {/if}
-            {#if hist.tracklets?.length}
-              <div class="text-[11px] text-dim mt-1.5">
-                {$t('expert.trackedRegions', { count: hist.tracklets.length })}
-              </div>
-            {/if}
-          {/if}
-        </div>
+          </div>
+        {/if}
 
         <!-- annotations -->
         <div class="panel p-2.5">
@@ -658,6 +906,9 @@
                     <span class="chip" style="background:{LABEL_COLORS[a.label] || '#475569'}22; color:{LABEL_COLORS[a.label] || '#94a3b8'}; border-color:{LABEL_COLORS[a.label] || '#475569'}55">
                       {$t(dynamicKey(labelKey(a.label)))}
                     </span>
+                    {#if a.observed_status}<span class="chip border border-border text-[10px] text-dim">{a.observed_status.replace(/_/g, ' ')}</span>{/if}
+                    {#if a.agronomic_interpretation}<span class="chip border border-border text-[10px] text-dim">{a.agronomic_interpretation.replace(/_/g, ' ')}</span>{/if}
+                    {#if a.blind_review}<span class="chip border border-accent/40 text-[10px] text-accent">{$t('expert.blindReviewTag')}</span>{/if}
                     {#if a.cause}<span class="text-dim">{$t('expert.cause', { cause: a.cause.replace(/_/g, ' ') })}</span>{/if}
                     <span class="text-dim">
                       {$t('expert.entityScopeConf', {
@@ -717,6 +968,28 @@
               </label>
               <input class="input text-xs py-1 w-28" placeholder={$t('expert.annotatorId')} bind:value={form.annotator} />
             </div>
+            {#if (taxonomy.observed_statuses?.length || taxonomy.agronomic_interpretations?.length || taxonomy.evidence_sources?.length)}
+              <div class="flex flex-wrap gap-2 items-center">
+                {#if taxonomy.observed_statuses?.length}
+                  <select class="input text-xs py-1" bind:value={form.observed_status}>
+                    <option value="">{$t('expert.observedStatusLabel')}</option>
+                    {#each taxonomy.observed_statuses as os}<option value={os}>{os.replace(/_/g, ' ')}</option>{/each}
+                  </select>
+                {/if}
+                {#if taxonomy.agronomic_interpretations?.length}
+                  <select class="input text-xs py-1" bind:value={form.agronomic_interpretation}>
+                    <option value="">{$t('expert.agronomicInterpLabel')}</option>
+                    {#each taxonomy.agronomic_interpretations as ai}<option value={ai}>{ai.replace(/_/g, ' ')}</option>{/each}
+                  </select>
+                {/if}
+                {#if taxonomy.evidence_sources?.length}
+                  <select class="input text-xs py-1" bind:value={form.evidence_source}>
+                    <option value="">{$t('expert.evidenceSourceLabel')}</option>
+                    {#each taxonomy.evidence_sources as es}<option value={es}>{es.replace(/_/g, ' ')}</option>{/each}
+                  </select>
+                {/if}
+              </div>
+            {/if}
             <div class="flex flex-wrap gap-2 items-center">
               <select class="input text-xs py-1" bind:value={form.scope}>
                 <option value="single">{$t('expert.singleDate')}</option>

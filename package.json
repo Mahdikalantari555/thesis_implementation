@@ -1,0 +1,15 @@
+{
+  "name": "thesis-implementation-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "platform"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=platform",
+    "build": "npm run build --workspace=platform",
+    "lint": "npm run lint --workspace=platform",
+    "preview": "npm run preview --workspace=platform"
+  }
+}

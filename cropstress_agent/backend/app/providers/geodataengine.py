@@ -1,37 +1,27 @@
-"""Filesystem-based provider for GeoDataEngine archive outputs.
+"""Filesystem-based provider for GeoDataEngine & MPC HLS/Sentinel-1 archives.
 
-Supported layouts (documented in docs/GEODATA_ENGINE_INTEGRATION.md):
-
-1. **Real GeoDataEngine downloads** — ``scenes/<scene_id>/`` where the
-   scene directory holds one raster per band, named with GeoDataEngine's
-   internal band stems (``blue.tif``, ``green.tif``, ``red.tif``,
-   ``nir08.tif``, ``swir16.tif``, ``swir22.tif``, ``lwir11.tif``,
-   ``qa_pixel.tif`` for Landsat C2; ``scl.tif``/``qa60.tif`` for
-   Sentinel-2; ``fmask.tif`` for HLS) plus an ``MTL*.json`` sidecar that
-   carries the acquisition date, scene id, and platform. Products live in
-   ``products/<product>/<scene_id>.tif`` with
-   ``products/<product>/metadata/<scene_id>.json`` sidecars (read but not
-   yet consumed as bands). Zarr scenes (``scene.zarr`` + ``bands.json``)
-   are discovered but reads require the zarr stack and raise a clear
-   ProviderError when it is absent.
-2. **Date-directory layout** (earlier convention / synthetic fixtures) —
-   ``scenes/YYYY-MM-DD/<band>.tif``.
-3. **Manifest-declared scenes** (synthetic fixture) — explicit band paths.
-
-Band stems are mapped through :data:`BAND_FILE_ALIASES`; QA conventions
-are resolved per scene from declared evidence (qa_pixel → Landsat C2
-bitmask, scl → Sentinel-2 SCL classes, fmask → HLS Fmask classes), never
-guessed from values. Products declare calibration defaults (Landsat C2,
-Sentinel-2 L2A, HLS) applied when rasters carry no explicit scaling.
+Supported layouts:
+1. **MPC multi-sensor HLS + Sentinel-1 subset**:
+   ``<root>/{L30,S30,S1}/YYYY-MM-DD__*/`` + optional ``manifest.csv``.
+   Coincident dates across L30, S30, and S1 are preserved as distinct scene
+   keys ``YYYY-MM-DD__L30``, ``YYYY-MM-DD__S30``, ``YYYY-MM-DD__S1``.
+   L30/S30 ``fmask.tif`` resolves to ``hls_fmask_v2`` (bitwise uint8; snow NEVER
+   masked; configurable ``qa_filter_mode`` defaulting to ``flags_only``).
+2. **Real GeoDataEngine downloads** — ``scenes/<scene_id>/`` with ``MTL*.json``.
+3. **Date-directory layout** — ``scenes/YYYY-MM-DD/<band>.tif``.
+4. **Manifest-declared scenes** (synthetic demo fixture).
 """
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from .base import (
     BandArray,
@@ -47,7 +37,7 @@ from .models import (
     BAND_FILE_ALIASES,
     CORE_BANDS,
     DATE_DIR_RE,
-    KNOWN_BANDS,
+    SAR_BANDS,
     AlignmentReport,
     BandInfo,
     FieldInfo,
@@ -55,9 +45,8 @@ from .models import (
     RasterMeta,
     SceneMetadata,
     SceneQuality,
+    parse_acquisition_date,
 )
-
-import numpy as np
 
 try:
     import rasterio
@@ -71,7 +60,7 @@ else:
 
 try:
     from ..detection.indices import compute_index as _compute_index
-except Exception:  # pragma: no cover - indices module always present
+except Exception:  # pragma: no cover
     _compute_index = None
 
 from ..science.calibration import (
@@ -83,9 +72,6 @@ from ..science.calibration import (
 )
 from ..science import qa as science_qa
 
-# Indices that can be computed on-the-fly from raw bands (keeps tile/export
-# layers available even when no pre-computed index file exists on disk).
-# Sources mirror app.science.indices.REGISTRY required bands.
 _COMPUTED_SOURCES = {
     "ndvi": ("red", "nir"),
     "savi": ("red", "nir"),
@@ -93,23 +79,19 @@ _COMPUTED_SOURCES = {
     "ndwi": ("green", "nir"),
     "evi": ("blue", "red", "nir"),
     "msi": ("nir", "swir1"),
+    "ndre": ("nir", "rededge1"),
+    "vh_vv": ("vv", "vh"),
 }
 COMPUTED_BANDS = tuple(_COMPUTED_SOURCES)
 
-# Scene-level temporal eligibility is provider-derived from decoded QA. This
-# threshold preserves the previous 60% cloud cutoff while removing the old
-# manifest-default assumption that a missing value meant 0% cloud.
 MAX_TEMPORAL_CLOUD_FRACTION = 0.6
 
 RASTER_SUFFIXES = (".tif", ".tiff", ".TIF", ".TIFF")
+MPC_SENSOR_SUBDIRS = ("L30", "S30", "S1")
 
-# Band names carrying flags/classes rather than physical measurements —
-# product calibration defaults must never be applied to them (they would
-# silently rescale class codes into meaningless reflectances).
 _QA_FAMILY_BANDS = frozenset({"qa", "qa60", "qa_pixel", "scl", "fmask", "cloud_mask"})
 
-# QA stems that can act as the scene's primary validity mask, in priority
-# order, with the convention they declare (GeoDataEngine band names).
+# Explicit QA stem -> convention (never value-guessed; unknown stems stay 'none')
 _QA_BAND_CONVENTIONS: Sequence[Tuple[str, str]] = (
     ("qa_pixel", "landsat_c2_qa_pixel"),
     ("scl", "sentinel2_scl"),
@@ -118,20 +100,22 @@ _QA_BAND_CONVENTIONS: Sequence[Tuple[str, str]] = (
 
 
 def _sanitize_scene_id(name: str) -> str:
-    """Same scene-id normalization GeoDataEngine uses on disk."""
     return "".join(ch if (ch.isalnum() or ch in "-_.") else "_" for ch in name)
 
 
-def _parse_gde_mtl(path: Path) -> Dict[str, Any]:
-    """Parse a GeoDataEngine ``MTL*.json`` sidecar for date/scene/satellite.
+def _extract_date_from_name(name: str) -> Optional[str]:
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", name)
+    if m and DATE_DIR_RE.match(m.group(1)):
+        return m.group(1)
+    m2 = re.search(r"(?:^|[_T])(\d{4})(\d{2})(\d{2})(?:$|[_T])", name)
+    if m2:
+        cand = f"{m2.group(1)}-{m2.group(2)}-{m2.group(3)}"
+        if DATE_DIR_RE.match(cand):
+            return cand
+    return None
 
-    Mirrors the engine GUI's own MTL reading (``app/core/indices.py``):
-    ``datetime``[:10] is the acquisition date; the scene id comes from
-    ``item_id`` / ``landsat:scene_id`` /
-    ``METADATA.PRODUCT_METADATA.LANDSAT_PRODUCT_ID``; the satellite from
-    ``platform``. Unreadable or incomplete sidecars degrade gracefully —
-    whatever cannot be parsed is simply absent from the result.
-    """
+
+def _parse_gde_mtl(path: Path) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -140,15 +124,13 @@ def _parse_gde_mtl(path: Path) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         return out
 
-    dt = props_dt = None
-    props_early = raw.get("properties") if isinstance(raw.get("properties"), dict) else {}
-    dt = props_early.get("datetime") or raw.get("datetime")
+    props = raw.get("properties") if isinstance(raw.get("properties"), dict) else {}
+    dt = props.get("datetime") or raw.get("datetime")
     if isinstance(dt, str) and len(dt) >= 10 and DATE_DIR_RE.match(dt[:10]):
         out["date"] = dt[:10]
 
     scene_id = None
-    props = raw.get("properties") if isinstance(raw.get("properties"), dict) else {}
-    for key in ("item_id", "landsat:scene_id"):
+    for key in ("item_id", "landsat:scene_id", "id"):
         val = props.get(key) or raw.get(key)
         if isinstance(val, str) and val:
             scene_id = val
@@ -178,19 +160,22 @@ def _parse_gde_mtl(path: Path) -> Dict[str, Any]:
     return out
 
 
-def _gde_satellite_from_scene(scene_dir_name: str, platform: Optional[str] = None) -> str:
-    """Satellite id per scene directory name, then MTL ``platform``.
-
-    Matches the engine GUI's own inference order: a ``sentinel1_`` folder
-    prefix wins, then Sentinel-2 (L2A names start ``S2``), then HLS from
-    the scene-id prefix (``L30``/``S30``), then the platform string.
-    """
+def _gde_satellite_from_scene(
+    scene_dir_name: str,
+    platform: Optional[str] = None,
+    sensor_hint: Optional[str] = None,
+) -> str:
+    sh = (sensor_hint or "").upper()
+    if sh == "S1":
+        return "sentinel-1"
+    if sh in ("L30", "S30"):
+        return "hls"
     low = scene_dir_name.lower()
-    if low.startswith("sentinel1"):
+    if low.startswith("sentinel1") or "s1a_" in low or "s1b_" in low or "s1_iw" in low:
         return "sentinel-1"
     if low.startswith(("s2a_", "s2b_", "s2msi")):
         return "sentinel-2"
-    if low.startswith(("l30", "hls.l30", "s30", "hls.s30")):
+    if "hls.l30" in low or "hls.s30" in low or low.startswith(("l30", "s30")):
         return "hls"
     if low.startswith(("lc0", "lc8", "lc9", "lt5", "lt4", "landsat")):
         return "landsat"
@@ -199,21 +184,28 @@ def _gde_satellite_from_scene(scene_dir_name: str, platform: Optional[str] = Non
         return "sentinel-1"
     if "sentinel" in plat:
         return "sentinel-2"
-    if "har" in plat or ("hls" in plat):
+    if "hls" in plat or "har" in plat:
         return "hls"
     if "landsat" in plat:
         return "landsat"
     return "unknown"
 
 
-def _gde_product_for(satellite: str, scene_dir_name: str) -> Optional[str]:
-    """Calibration-product declaration per satellite/scene naming."""
-    if satellite == "sentinel-1":
+def _gde_product_for(
+    satellite: str,
+    scene_dir_name: str,
+    sensor_hint: Optional[str] = None,
+) -> Optional[str]:
+    sh = (sensor_hint or "").upper()
+    if satellite == "sentinel-1" or sh == "S1":
         return "sentinel1_grd"
     if satellite == "sentinel-2":
         return "sentinel2_l2a"
-    if satellite == "hls":
-        return "hls_s30" if scene_dir_name.lower().startswith(("s30", "hls.s30")) else "hls_l30"
+    if satellite == "hls" or sh in ("L30", "S30"):
+        low = scene_dir_name.lower()
+        if sh == "S30" or "hls.s30" in low or low.startswith("s30"):
+            return "hls_s30"
+        return "hls_l30"
     if satellite == "landsat":
         return "landsat_c2_level2"
     return None
@@ -227,27 +219,11 @@ def _require_rasterio() -> None:
 
 
 class GeoDataEngineAdapter(GeoDataProvider):
-    """Adapter for a GeoData Engine directory tree (real data later on).
-
-    Parameters
-    ----------
-    root:
-        Path to the GeoDataEngine root (contains ``scenes/`` by default, or
-        date directories directly).
-    fields_path:
-        Optional GeoJSON with field boundaries. If omitted, ``list_fields``
-        returns an empty list.
-    manifest:
-        Optional manifest dict (used by the synthetic demo provider to attach
-        quality flags / normalization metadata without changing this class).
-    synthetic:
-        Marks the data as synthetic demonstration data.
-    scene_subdir:
-        Subdirectory containing the date folders (default: ``scenes``).
-    """
+    """Adapter for GeoDataEngine & MPC HLS/Sentinel-1 directory trees."""
 
     name = "geodataengine"
     is_synthetic = False
+    is_configured = True
 
     def __init__(
         self,
@@ -258,6 +234,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
         scene_subdir: str = "scenes",
         products_subdir: str = "products",
         qa_convention: Optional[str] = None,
+        qa_filter_mode: str = "flags_only",
         product: Optional[str] = None,
     ) -> None:
         _require_rasterio()
@@ -272,117 +249,174 @@ class GeoDataEngineAdapter(GeoDataProvider):
         self.products_root = self.root / products_subdir
         self.manifest = manifest or {}
         self.is_synthetic = synthetic
-        # QA convention resolution: constructor/settings value wins over the
-        # manifest, which wins over declared band hints (see science.qa).
         self.qa_convention_override = (qa_convention or "").strip().lower() or None
-        # Declared source product, e.g. "landsat_c2_level2" — enables the
-        # Collection 2 scale/offset defaults for integer DN bands. When not
-        # declared, GeoDataEngine scene naming infers it per scene (Sentinel-2
-        # L2A, HLS, Landsat C2); no inference for unknown satellites.
+        mode = (qa_filter_mode or "flags_only").strip().lower()
+        if mode not in science_qa.QA_FILTER_MODES:
+            raise ProviderError(f"Invalid qa_filter_mode '{qa_filter_mode}'")
+        self.qa_filter_mode = mode
         self.product = (
             product
             or str(self.manifest.get("product") or "").strip().lower()
             or None
         )
-        self.fields_path = Path(fields_path) if fields_path else None
-        if self.fields_path is None and (self.root / "fields.geojson").exists():
-            self.fields_path = self.root / "fields.geojson"
 
+        self.fields_path: Optional[Path] = Path(fields_path) if fields_path else None
+        self._fields_explicit = fields_path is not None
+        if self.fields_path is None:
+            for cand in (
+                self.root / "fields.geojson",
+                self.root / "Farms_subset.geojson",
+                self.root.parent / "RoI" / "Farms_subset.geojson",
+                self.root / "RoI" / "Farms_subset.geojson",
+            ):
+                if cand.is_file():
+                    self.fields_path = cand
+                    break
+
+        self._manifest_csv_rows: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._scene_dirs: Dict[str, Path] = {}
-        # Per-date discovery records (layout, satellite, scene id, QA/product
-        # inference) keyed by the provider date; populated by _discover_scenes.
         self._scene_records: Dict[str, Dict[str, Any]] = {}
         self._scene_cache: Dict[str, SceneMetadata] = {}
-        self._qa_summary_cache: Dict[str, Dict[str, Any]] = {}
+        self._qa_summary_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._fields_cache: Optional[List[FieldInfo]] = None
-        # Products written by GeoDataEngine: {product: {scene_key: {...}}}.
         self._products_index: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._products_scanned = False
         self._scene_collisions: List[str] = []
+        self._discovery_errors: List[str] = []
         self._lock = threading.RLock()
+        self._load_manifest_csv()
         self._discover_scenes()
 
     # ------------------------------------------------------------------ #
     # Discovery
     # ------------------------------------------------------------------ #
-    def _discover_scenes(self) -> None:
-        """Discover scenes across the supported GeoDataEngine layouts.
+    def _load_manifest_csv(self) -> None:
+        csv_path = self.root / "manifest.csv"
+        if not csv_path.is_file():
+            return
+        try:
+            with open(csv_path, "r", encoding="utf-8", newline="") as fh:
+                reader = csv.DictReader(fh)
+                for row in reader:
+                    dt = str(row.get("date") or row.get("acquisition_date") or row.get("datetime") or "")[:10]
+                    sensor = str(row.get("sensor") or row.get("collection") or "").upper().strip()
+                    if not sensor:
+                        sid = str(row.get("scene_id") or row.get("item_id") or "").lower()
+                        if "l30" in sid:
+                            sensor = "L30"
+                        elif "s30" in sid:
+                            sensor = "S30"
+                        elif "s1" in sid:
+                            sensor = "S1"
+                    if DATE_DIR_RE.match(dt):
+                        self._manifest_csv_rows[(dt, sensor)] = dict(row)
+        except Exception as exc:
+            self._discovery_errors.append(f"manifest.csv unreadable: {exc}")
 
-        - ``scenes/YYYY-MM-DD/``  — date-directory layout (older convention,
-          synthetic fixtures); satellite/QA inferred from band stems.
-        - ``scenes/<scene_id>/``  — real GeoDataEngine downloads; the date and
-          scene id come from the ``MTL*.json`` sidecar when present, else
-          from the directory name. Bands are ``*.tif`` stems or a Zarr
-          ``bands.json`` index.
-        """
+    def _discover_scenes(self) -> None:
         if not self.scenes_root.exists():
             raise ProviderError(f"Scenes directory not found: {self.scenes_root}")
+
         records: Dict[str, Dict[str, Any]] = {}
         collisions: List[str] = []
-        for entry in sorted(self.scenes_root.iterdir()):
-            if not entry.is_dir():
-                continue
-            if DATE_DIR_RE.match(entry.name):
-                rec = self._scene_record(entry, date=entry.name, layout="date_dir", mtl=None)
-            else:
-                mtl_path = self._find_mtl(entry)
-                mtl = _parse_gde_mtl(mtl_path) if mtl_path else {}
-                date = str(mtl.get("date") or "")
-                if not DATE_DIR_RE.match(date):
-                    # Fallbacks: a date embedded in the scene id, then the
-                    # sanitized directory name itself as an opaque scene key.
-                    date = next(
-                        (m.group(0) for m in re.finditer(r"\d{4}-\d{2}-\d{2}", entry.name)),
-                        None,
+        errors: List[str] = []
+
+        # Check MPC sensor subdirectory layout (L30/, S30/, S1/) under root
+        mpc_dirs = [self.root / s for s in MPC_SENSOR_SUBDIRS if (self.root / s).is_dir()]
+        if mpc_dirs:
+            for sensor_dir in mpc_dirs:
+                sensor_name = sensor_dir.name.upper()
+                for entry in sorted(sensor_dir.iterdir()):
+                    if not entry.is_dir():
+                        continue
+                    mtl_path = self._find_mtl(entry)
+                    mtl = _parse_gde_mtl(mtl_path) if mtl_path else {}
+                    acq_date = str(mtl.get("date") or "")
+                    if not DATE_DIR_RE.match(acq_date):
+                        acq_date = _extract_date_from_name(entry.name) or ""
+                    if not DATE_DIR_RE.match(acq_date):
+                        errors.append(f"Skipped scene with unparseable acquisition date: {entry}")
+                        continue
+                    scene_key = f"{acq_date}__{sensor_name}"
+                    rec = self._scene_record(
+                        entry,
+                        scene_key=scene_key,
+                        acquisition_date=acq_date,
+                        layout="mpc_sensor_subdir",
+                        mtl=mtl,
+                        mtl_path=mtl_path,
+                        sensor=sensor_name,
                     )
-                    if date is None:
-                        # Compact Landsat-style acquisition date (YYYYMMDD).
-                        m = re.search(r"_(\d{4})(\d{2})(\d{2})_", entry.name)
-                        date = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else _sanitize_scene_id(entry.name)
-                rec = self._scene_record(
-                    entry, date=date, layout="gde_scene", mtl=mtl, mtl_path=mtl_path
-                )
-            prev = records.get(rec["date"])
-            if prev is not None:
-                # Same acquisition date from two scene directories: keep the
-                # richer one, deterministically; record the collision.
-                keep, drop = (rec, prev) if len(rec["rasters"]) >= len(prev["rasters"]) else (prev, rec)
-                keep["extra"]["date_collisions"] = sorted(
-                    set(prev["extra"].get("date_collisions", []) + [drop["dir"].name])
-                )
-                records[rec["date"]] = keep
-                collisions.append(f"{rec['date']}: kept {keep['dir'].name}, dropped {drop['dir'].name}")
-            else:
-                records[rec["date"]] = rec
-        if not records:
-            return
+                    self._merge_discovered_record(records, collisions, rec)
+        else:
+            for entry in sorted(self.scenes_root.iterdir()):
+                if not entry.is_dir():
+                    continue
+                if DATE_DIR_RE.match(entry.name):
+                    rec = self._scene_record(
+                        entry,
+                        scene_key=entry.name,
+                        acquisition_date=entry.name,
+                        layout="date_dir",
+                        mtl=None,
+                    )
+                else:
+                    mtl_path = self._find_mtl(entry)
+                    mtl = _parse_gde_mtl(mtl_path) if mtl_path else {}
+                    acq_date = str(mtl.get("date") or "")
+                    if not DATE_DIR_RE.match(acq_date):
+                        acq_date = _extract_date_from_name(entry.name) or ""
+                    if not DATE_DIR_RE.match(acq_date):
+                        errors.append(f"Skipped scene with unparseable acquisition date: {entry.name}")
+                        continue
+                    rec = self._scene_record(
+                        entry,
+                        scene_key=acq_date,
+                        acquisition_date=acq_date,
+                        layout="gde_scene",
+                        mtl=mtl,
+                        mtl_path=mtl_path,
+                    )
+                self._merge_discovered_record(records, collisions, rec)
+
+        self._discovery_errors.extend(errors)
+        if not records and not self._discovery_errors:
+            self._discovery_errors.append(
+                f"No recognised scene folders found under {self.scenes_root}"
+            )
         self._scene_records = records
         self._scene_dirs = {d: r["dir"] for d, r in records.items()}
         if collisions:
-            # Surfaced through provider diagnostics, never silently dropped.
             self._scene_collisions = collisions
 
     @staticmethod
+    def _merge_discovered_record(
+        records: Dict[str, Dict[str, Any]],
+        collisions: List[str],
+        rec: Dict[str, Any],
+    ) -> None:
+        key = rec["date"]
+        prev = records.get(key)
+        if prev is not None:
+            keep, drop = (rec, prev) if len(rec["rasters"]) >= len(prev["rasters"]) else (prev, rec)
+            keep["extra"]["date_collisions"] = sorted(
+                set(prev["extra"].get("date_collisions", []) + [drop["dir"].name])
+            )
+            records[key] = keep
+            collisions.append(f"{key}: kept {keep['dir'].name}, dropped {drop['dir'].name}")
+        else:
+            records[key] = rec
+
+    @staticmethod
     def _map_band_name(stem: str) -> Optional[str]:
-        key = stem.lower().strip()
-        if key in BAND_FILE_ALIASES:
-            return BAND_FILE_ALIASES[key]
-        return None
+        return BAND_FILE_ALIASES.get(stem.lower().strip())
 
     @staticmethod
     def _find_mtl(scene_dir: Path) -> Optional[Path]:
-        """The scene's ``MTL*.json`` sidecar, if GeoDataEngine wrote one."""
         candidates = sorted(scene_dir.glob("MTL*.json")) + sorted(scene_dir.glob("mtl*.json"))
         return candidates[0] if candidates else None
 
     def _scan_zarr_bands(self, scene_dir: Path) -> Dict[str, Tuple[str, bool]]:
-        """Map bands declared by a Zarr scene's ``bands.json`` index.
-
-        GeoDataEngine Zarr scenes store a ``bands.json`` sidecar with logical
-        member paths (e.g. ``scene.zarr/red``). Those are not raster files —
-        they are indexed here so scene metadata lists them, but reading them
-        requires the zarr stack and raises a clear error without it.
-        """
         out: Dict[str, Tuple[str, bool]] = {}
         index = scene_dir / "bands.json"
         if not index.is_file():
@@ -406,39 +440,57 @@ class GeoDataEngineAdapter(GeoDataProvider):
         self,
         scene_dir: Path,
         *,
-        date: str,
+        scene_key: str,
+        acquisition_date: str,
         layout: str,
         mtl: Optional[Dict[str, Any]],
         mtl_path: Optional[Path] = None,
+        sensor: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """One discovery record: files, zarr bands, satellite, QA, product."""
         mtl = mtl or {}
         rasters = self._scan_band_files(scene_dir)
         zarr_bands = self._scan_zarr_bands(scene_dir)
-        satellite = _gde_satellite_from_scene(scene_dir.name, mtl.get("platform"))
-        # Primary QA band stems present (priority order): declared evidence
-        # for the convention — never inferred from raster values.
+        satellite = _gde_satellite_from_scene(scene_dir.name, mtl.get("platform"), sensor_hint=sensor)
         qa_stems = {Path(p).stem.lower() for p in rasters.values()}
         qa_stems |= {str(n).lower() for n, (_lp, _f) in zarr_bands.items()}
         qa_convention = next(
-            (conv for stem, conv in _QA_BAND_CONVENTIONS if stem in qa_stems), None
+            (conv for stem, conv in _QA_BAND_CONVENTIONS if stem in qa_stems),
+            None,
         )
-        extra: Dict[str, Any] = {"layout": layout, "satellite": satellite}
+        # MPC HLS (L30/S30) archives carry uint8 bitwise HLS v2.0 Fmask files.
+        if qa_convention == "hls_fmask" and layout == "mpc_sensor_subdir" and (sensor in ("L30", "S30")):
+            qa_convention = "hls_fmask_v2"
+
+        csv_row = self._manifest_csv_rows.get((acquisition_date, sensor or "")) or {}
+        extra: Dict[str, Any] = {
+            "layout": layout,
+            "satellite": satellite,
+            "acquisition_date": acquisition_date,
+        }
+        if sensor:
+            extra["sensor"] = sensor
         if mtl.get("scene_id"):
             extra["scene_id"] = str(mtl["scene_id"])
         if mtl.get("platform"):
             extra["platform"] = str(mtl["platform"])
         if mtl_path is not None:
             extra["mtl_file"] = mtl_path.name
+        if csv_row.get("cloud_fraction") not in (None, ""):
+            try:
+                extra["manifest_cloud_fraction"] = float(csv_row["cloud_fraction"])
+            except (TypeError, ValueError):
+                pass
         return {
-            "date": date,
+            "date": scene_key,
+            "acquisition_date": acquisition_date,
+            "sensor": sensor,
             "dir": scene_dir,
             "rasters": rasters,
             "zarr_bands": zarr_bands,
             "satellite": satellite,
             "scene_id": str(mtl.get("scene_id") or scene_dir.name),
             "qa": qa_convention,
-            "product": _gde_product_for(satellite, scene_dir.name),
+            "product": _gde_product_for(satellite, scene_dir.name, sensor_hint=sensor),
             "mtl": mtl,
             "extra": extra,
         }
@@ -454,17 +506,9 @@ class GeoDataEngineAdapter(GeoDataProvider):
         return bands
 
     # ------------------------------------------------------------------ #
-    # GeoDataEngine products (products/<product>/<scene_id>.tif + metadata/)
+    # GeoDataEngine products
     # ------------------------------------------------------------------ #
     def _scan_products(self) -> None:
-        """Index ``products/<product>/`` outputs once (lazily).
-
-        Product rasters are keyed by scene id — the metadata sidecar's
-        ``scene_id`` wins; else the file stem (multi-scene variants written
-        as ``<scene_id>_<product>`` fall back to the stem). Products are
-        surfaced for provenance and future use; scene bands remain the
-        provider's primary data path.
-        """
         if self._products_scanned:
             return
         self._products_scanned = True
@@ -475,7 +519,11 @@ class GeoDataEngineAdapter(GeoDataProvider):
             return
         for prod_dir in sorted(p for p in root.iterdir() if p.is_dir()):
             entries: Dict[str, Dict[str, Any]] = {}
-            for raster in sorted(prod_dir.glob("*.tif")):
+            tifs = sorted(
+                p for p in prod_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in (".tif", ".tiff")
+            )
+            for raster in tifs:
                 stem = raster.stem
                 meta_path = prod_dir / "metadata" / f"{stem}.json"
                 meta: Dict[str, Any] = {}
@@ -486,11 +534,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
                             meta = loaded
                     except Exception:
                         meta = {}
-                sid = str(
-                    meta.get("scene_id")
-                    or meta.get("landsat:scene_id")
-                    or stem
-                )
+                sid = str(meta.get("scene_id") or meta.get("landsat:scene_id") or stem)
                 entries[sid] = {
                     "scene_id": sid,
                     "raster": raster,
@@ -501,12 +545,6 @@ class GeoDataEngineAdapter(GeoDataProvider):
         self._products_index = index
 
     def list_products(self) -> Dict[str, Any]:
-        """JSON-safe inventory of GeoDataEngine product outputs.
-
-        Returns ``{product_name: {"scene_count": int, "scenes": {scene_id:
-        {"raster": path, "has_metadata": bool, "date": ...}}}}``. Dates come
-        from the metadata sidecars when present.
-        """
         self._scan_products()
         out: Dict[str, Any] = {}
         for prod, entries in self._products_index.items():
@@ -533,10 +571,17 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 out[b["name"]] = b
         return out
 
-    def _band_info(self, date: str, band: str, path: Path, ds: Any) -> BandInfo:
+    def _band_info(
+        self,
+        date: str,
+        band: str,
+        path: Path,
+        ds: Any,
+        record: Optional[Dict[str, Any]] = None,
+    ) -> BandInfo:
         meta = self._manifest_bands(date).get(band, {})
+        idx = 1
         try:
-            # rasterio band indexes are 1-based; the dtypes tuple is 0-based.
             idx = ds.indexes[0] if ds.count >= 1 else 1
             dtype = str(ds.dtypes[idx - 1]) if ds.count else "float32"
         except Exception:
@@ -564,19 +609,18 @@ class GeoDataEngineAdapter(GeoDataProvider):
         if not unit:
             stem = Path(str(path)).stem.lower()
             if band in _QA_FAMILY_BANDS or stem in _QA_FAMILY_BANDS:
-                unit = "flag"
+                if (record or {}).get("qa") == "hls_fmask_v2" and stem == "fmask":
+                    unit = "fmask_hls_v2"
+                else:
+                    unit = "flag"
+            elif band in SAR_BANDS or stem in SAR_BANDS:
+                unit = "db"
             elif band in ST_BAND_NAMES or stem in ST_BAND_NAMES:
-                # Thermal band (e.g. GeoDataEngine lwir11) — declare Kelvin,
-                # never reflectance, so range validation and ST calibration
-                # constants apply. Name-based only: SR bands of the same
-                # product must keep the reflectance unit.
                 unit = "kelvin"
             else:
                 unit = "reflectance"
         optional = bool(meta.get("optional", band not in CORE_BANDS))
 
-        # Explicit calibration declaration (manifest key or raster tag):
-        # "true"/"false"; anything else leaves the integer-DN inference rule.
         calibrated_raw = meta.get("calibrated", tags.get("CALIBRATED", tags.get("calibrated")))
         calibrated_on_disk: Optional[bool] = None
         if calibrated_raw is not None:
@@ -597,6 +641,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
             optional=optional,
             description=str(meta.get("description", "")),
             calibrated_on_disk=calibrated_on_disk,
+            derived=False,
         )
 
     @staticmethod
@@ -627,8 +672,6 @@ class GeoDataEngineAdapter(GeoDataProvider):
             if not band_files and not zarr_bands:
                 raise SceneNotFoundError(f"No recognised band files in {scene_dir}")
             if not band_files:
-                # Zarr-only scene: list the declared bands but fail reads with
-                # a clear message (the zarr stack is not part of this service).
                 bands = {
                     name: BandInfo(
                         name=name,
@@ -647,7 +690,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
                     date=date,
                     scene_dir=str(scene_dir),
                     bands=bands,
-                    raster=None,  # type: ignore[arg-type]
+                    raster=None,
                     quality=SceneQuality(),
                     extra={
                         **record["extra"],
@@ -662,9 +705,8 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 self._scene_cache[date] = scene
                 return scene
 
-            # Anchor band: prefer red, else nir, else first available.
             anchor_name = next(
-                (b for b in ("red", "nir", "green", "blue") if b in band_files),
+                (b for b in ("red", "nir", "green", "blue", "vv", "vh") if b in band_files),
                 next(iter(band_files)),
             )
 
@@ -685,19 +727,17 @@ class GeoDataEngineAdapter(GeoDataProvider):
                             f"band '{band}' grid does not match anchor band "
                             f"'{anchor_name}' (crs/transform/size mismatch)"
                         )
-                    bands[band] = self._band_info(date, band, path, ds)
+                    bands[band] = self._band_info(date, band, path, ds, record=record)
             if problems:
                 raise RasterAlignmentError(
                     f"Scene {date} contains misaligned rasters — refusing to combine: "
                     + "; ".join(problems)
                 )
 
-            # Register computed indices as virtual bands on the anchor grid so
-            # layers like /api/tiles/ndvi work for raw scenes with no index file.
             if _compute_index is not None:
                 for cband in COMPUTED_BANDS:
                     if cband in bands:
-                        continue  # a physical file takes precedence
+                        continue
                     sources = _COMPUTED_SOURCES[cband]
                     if all(s in bands for s in sources):
                         bands[cband] = BandInfo(
@@ -707,12 +747,13 @@ class GeoDataEngineAdapter(GeoDataProvider):
                             scale=1.0,
                             offset=0.0,
                             nodata=None,
-                            unit="index",
+                            unit="db" if cband == "vh_vv" else "index",
                             optional=True,
                             description=(
-                                f"computed on-the-fly from {', '.join(sources)} "
+                                f"derived on-the-fly from {', '.join(sources)} "
                                 f"via {cband.upper()}"
                             ),
+                            derived=True,
                         )
 
             quality = SceneQuality()
@@ -727,19 +768,26 @@ class GeoDataEngineAdapter(GeoDataProvider):
                     notes=str(q_entry.get("notes", "")),
                     missing_fields=list(q_entry.get("missing_fields", [])),
                 )
+            elif record["extra"].get("manifest_cloud_fraction") is not None:
+                quality = SceneQuality(
+                    flag="clear" if record["extra"]["manifest_cloud_fraction"] < MAX_TEMPORAL_CLOUD_FRACTION else "flagged",
+                    cloud_fraction=float(record["extra"]["manifest_cloud_fraction"]),
+                )
             quality.qa = self._resolve_qa(date, bands, record=record)
 
+            # Per-scene product ALWAYS takes priority over global fallback DATA_PRODUCT
+            resolved_product = record.get("product") or self.product
             scene = SceneMetadata(
                 date=date,
                 scene_dir=str(scene_dir),
                 bands=bands,
-                raster=raster,  # type: ignore[arg-type]
+                raster=raster,
                 quality=quality,
                 extra={
                     **record["extra"],
                     "complete": all(b in bands for b in CORE_BANDS),
                     "synthetic": self.is_synthetic,
-                    "product": self.product or record.get("product"),
+                    "product": resolved_product,
                     "scene_id": record.get("scene_id"),
                 },
             )
@@ -747,7 +795,6 @@ class GeoDataEngineAdapter(GeoDataProvider):
             return scene
 
     def scene_dates(self) -> List[str]:
-        """Discovered acquisition dates (chronological, no metadata reads)."""
         return sorted(self._scene_dirs.keys())
 
     def list_scenes(self) -> List[SceneMetadata]:
@@ -757,21 +804,30 @@ class GeoDataEngineAdapter(GeoDataProvider):
             try:
                 scenes.append(self.get_scene(date))
             except ProviderError as exc:
-                errors.append(str(exc))
+                msg = f"{date}: {exc}"
+                errors.append(msg)
+                if msg not in self._discovery_errors:
+                    self._discovery_errors.append(msg)
         if errors and not scenes:
             raise ProviderError("No readable scenes: " + "; ".join(errors))
         return scenes
 
     def validate_alignment(self, date: str) -> AlignmentReport:
         scene = self.get_scene(date)
+        if scene.raster is None:
+            return AlignmentReport(
+                aligned=False,
+                checked_bands=[],
+                problems=[str(scene.extra.get("read_error") or "zarr scene has no raster grid")],
+            )
         problems: List[str] = []
         ref = scene.raster
         checked: List[str] = []
         for name, info in scene.bands.items():
-            if str(info.path).startswith("computed:"):
-                continue  # virtual bands are derived on the anchor grid
+            if str(info.path).startswith("computed:") or info.derived:
+                continue
             if info.dtype == "zarr" or not Path(str(info.path)).is_file():
-                continue  # zarr members are not standalone raster files
+                continue
             checked.append(name)
             with rasterio.open(info.path) as ds:
                 meta = self._raster_meta(ds)
@@ -790,24 +846,18 @@ class GeoDataEngineAdapter(GeoDataProvider):
         )
 
     # ------------------------------------------------------------------ #
-    # QA conventions (sensor-aware; see app.science.qa)
+    # QA conventions
     # ------------------------------------------------------------------ #
     def _resolve_qa(
         self, date: str, bands: Dict[str, BandInfo], record: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """Resolve the QA convention + mask configuration for one scene.
-
-        Evidence order: constructor/settings override → scene manifest →
-        dataset manifest → declared band-name hints (``qa_pixel`` / ``scl`` /
-        ``fmask``) → discovery inference (GeoDataEngine scene records) →
-        synthetic default. Never inferred from raster values.
-        """
         qa_info = bands.get("qa")
         scene_manifest = (self.manifest.get("scenes") or {}).get(date) or {}
+        # Do not guess landsat_c2_qa_pixel when scene has no known QA stem (e.g. SAR or unknown cloud_mask)
         provider_default = (
             self.qa_convention_override
             or (record or {}).get("qa")
-            or ("demo_categorical" if self.is_synthetic else "landsat_c2_qa_pixel")
+            or ("demo_categorical" if self.is_synthetic else None)
         )
         convention = science_qa.resolve_convention(
             explicit=scene_manifest.get("qa_convention"),
@@ -817,7 +867,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
             provider_default=provider_default,
         )
         if qa_info is None and convention != "none":
-            convention = "none"  # declared convention without a QA band
+            convention = "none"
         config = self._qa_config(convention)
         return {
             "convention": convention,
@@ -826,12 +876,14 @@ class GeoDataEngineAdapter(GeoDataProvider):
             "unit": normalize_unit(qa_info.unit) if qa_info else None,
         }
 
-    def _qa_config(self, convention: str) -> science_qa.QAMaskConfig:
-        """Default mask config, optionally overridden by manifest ``qa_mask``."""
-        config = science_qa.default_config(convention)
+    def _qa_config(
+        self, convention: str, qa_filter_mode: Optional[str] = None
+    ) -> science_qa.QAMaskConfig:
+        mode = (qa_filter_mode or self.qa_filter_mode or "flags_only").strip().lower()
+        config = science_qa.default_config(convention, qa_filter_mode=mode)
         override = self.manifest.get("qa_mask")
         if isinstance(override, dict) and override:
-            kwargs: Dict[str, Any] = {"convention": convention}
+            kwargs: Dict[str, Any] = {"convention": convention, "qa_filter_mode": mode}
             if "invalid_bits" in override:
                 kwargs["invalid_bits"] = tuple(override["invalid_bits"])
             if "confidence_conditions" in override:
@@ -845,28 +897,60 @@ class GeoDataEngineAdapter(GeoDataProvider):
             config = science_qa.QAMaskConfig(**kwargs)
         return config
 
+    def _spatial_outlier_bands(
+        self,
+        date: str,
+        scene: SceneMetadata,
+        window: Optional[Window],
+    ) -> Optional[Dict[str, np.ndarray]]:
+        out: Dict[str, np.ndarray] = {}
+        for b in ("blue", "red", "swir1"):
+            if b in scene.bands and not scene.bands[b].derived:
+                try:
+                    out[b] = self.read_band(date, b, window=window)
+                except Exception:
+                    continue
+        return out or None
+
     def qa_metadata(self, date: str) -> Dict[str, Any]:
         scene = self.get_scene(date)
         return dict(scene.quality.qa or {"convention": "none", "config": None, "band": None})
 
-    def qa_valid_mask(self, date: str, window: Optional[Window] = None) -> np.ndarray:
+    def qa_valid_mask(
+        self,
+        date: str,
+        window: Optional[Window] = None,
+        qa_filter_mode: Optional[str] = None,
+    ) -> np.ndarray:
         scene = self.get_scene(date)
         qa_meta = scene.quality.qa or {}
         convention = str(qa_meta.get("convention", "none"))
         if convention == "none" or qa_meta.get("band") is None:
             if window is not None:
                 shape = (int(window[2]), int(window[3]))
-            else:
+            elif scene.raster is not None:
                 shape = (scene.raster.height, scene.raster.width)
+            else:
+                raise ProviderError(f"Scene {date} has no readable raster grid")
             return np.ones(shape, dtype=bool)
-        config = self._qa_config(convention)
+        config = self._qa_config(convention, qa_filter_mode=qa_filter_mode)
         qa_arr = self.read_band(date, "qa", window=window)
-        return science_qa.valid_mask(qa_arr, config)
+        spectral_bands = None
+        if convention == "hls_fmask_v2" and config.qa_filter_mode == "spatial_outlier_cloud":
+            spectral_bands = self._spatial_outlier_bands(date, scene, window)
+        return science_qa.valid_mask(qa_arr, config, spectral_bands=spectral_bands)
 
-    def qa_summary(self, date: str, window: Optional[Window] = None) -> Dict[str, Any]:
+    def qa_summary(
+        self,
+        date: str,
+        window: Optional[Window] = None,
+        qa_filter_mode: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        effective_mode = (qa_filter_mode or self.qa_filter_mode or "flags_only").strip().lower()
+        cache_key = (date, effective_mode)
         if window is None:
             with self._lock:
-                cached = self._qa_summary_cache.get(date)
+                cached = self._qa_summary_cache.get(cache_key)
             if cached is not None:
                 return dict(cached)
 
@@ -880,14 +964,20 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 "cloud_fraction": None,
                 "cloud_fraction_source": None,
                 "temporal_validity": "unknown",
-                "reason": "QA band unavailable or convention is 'none'",
+                "reason": "SAR scene (no optical QA)" if scene.is_sar else "QA band unavailable or convention is 'none'",
             }
         else:
-            config = self._qa_config(convention)
+            config = self._qa_config(convention, qa_filter_mode=effective_mode)
             try:
                 qa_arr = self.read_band(date, "qa", window=window)
-                result = {**qa_meta, **science_qa.summarize_qa(qa_arr, config)}
-            except Exception as exc:  # unreadable QA is absence, never a clear scene
+                spectral_bands = None
+                if convention == "hls_fmask_v2" and config.qa_filter_mode == "spatial_outlier_cloud":
+                    spectral_bands = self._spatial_outlier_bands(date, scene, window)
+                result = {
+                    **qa_meta,
+                    **science_qa.summarize_qa(qa_arr, config, spectral_bands=spectral_bands),
+                }
+            except Exception as exc:
                 result = {
                     **qa_meta,
                     "valid_fraction": None,
@@ -917,9 +1007,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
 
         if window is None:
             with self._lock:
-                self._qa_summary_cache[date] = dict(result)
-            # Scene quality shown by the API follows decoded QA rather than a
-            # manifest default. Preserve missing-field notes from the manifest.
+                self._qa_summary_cache[cache_key] = dict(result)
             scene.quality.cloud_fraction = result.get("cloud_fraction")
             state = result.get("temporal_validity")
             scene.quality.flag = str(state or "unknown")
@@ -933,21 +1021,25 @@ class GeoDataEngineAdapter(GeoDataProvider):
         if convention == "none" or qa_meta.get("band") is None:
             if window is not None:
                 shape = (int(window[2]), int(window[3]))
-            else:
+            elif scene.raster is not None:
                 shape = (scene.raster.height, scene.raster.width)
+            else:
+                raise ProviderError(f"Scene {date} has no readable raster grid")
             return np.zeros(shape, dtype=bool)
         qa_arr = self.read_band(date, "qa", window=window)
         if convention == "landsat_c2_qa_pixel":
             return science_qa.decode_qa_pixel(qa_arr)["water"]
+        if convention == "hls_fmask_v2":
+            return science_qa.decode_hls_fmask_v2(qa_arr)["water"]
         if convention == "sentinel2_scl":
             classes = np.nan_to_num(qa_arr, nan=-1.0).astype(np.int64)
-            return classes == 6  # SCL water class
+            return classes == 6
         if convention == "hls_fmask":
             classes = np.nan_to_num(qa_arr, nan=-1.0).astype(np.int64)
-            return classes == 5  # HLS Fmask water class
+            return classes == 5
         if convention == "demo_categorical":
             classes = np.nan_to_num(qa_arr, nan=-1.0).astype(np.int64)
-            return classes == 3  # demo water/road class
+            return classes == 3
         return np.zeros(np.shape(qa_arr), dtype=bool)
 
     # ------------------------------------------------------------------ #
@@ -974,12 +1066,11 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 f"Available: {scene.band_names}"
             )
         rio_window = self._resolve_window(date, window)
-        if str(info.path).startswith("computed:"):
+        if str(info.path).startswith("computed:") or info.derived:
             if _compute_index is None:
                 raise BandNotFoundError(
                     f"Computed band '{band}' unavailable: indices module not loaded"
                 )
-            scene = self.get_scene(date)
             sources = _COMPUTED_SOURCES[band]
             arrs = {}
             for s in sources:
@@ -992,7 +1083,8 @@ class GeoDataEngineAdapter(GeoDataProvider):
             arr = _compute_index(band, arrs)
             if record is not None:
                 record.update({
-                    "unit": "index",
+                    "unit": info.unit,
+                    "derived": True,
                     "computed": band,
                     "sources": list(sources),
                     "n_pixels": int(arr.size),
@@ -1009,25 +1101,24 @@ class GeoDataEngineAdapter(GeoDataProvider):
         with rasterio.open(info.path) as ds:
             data = ds.read(1, window=rio_window, masked=False)
 
-        # Calibration: nodata->NaN first, scale/offset applied exactly once
-        # (integer DN sources only, unless metadata declares otherwise).
         scale, offset = float(info.scale), float(info.offset)
         calibration_source = "band_metadata"
+        rec_meta = self._scene_records.get(date) or {}
+        product_name = rec_meta.get("product") or self.product
         if scale == 1.0 and offset == 0.0 and band not in _QA_FAMILY_BANDS:
-            product_name = self.product or (self._scene_records.get(date) or {}).get("product")
             defaults = product_defaults(product_name, band, info.unit)
             if defaults is None and product_name == "landsat_c2_level2":
                 defaults = landsat_c2_defaults(band, info.unit)
             if defaults is not None:
                 scale, offset = defaults
                 calibration_source = f"product_default:{product_name}"
-        # QA/flag bands: class 0 is meaningful (e.g. HLS Fmask 0 = valid),
-        # so the implicit zero-is-nodata DN rule must never apply.
+
         is_qa_band = (
             band in _QA_FAMILY_BANDS
             or Path(str(info.path)).stem.lower() in _QA_FAMILY_BANDS
             or normalize_unit(info.unit) == "flag"
         )
+        is_sar = band in SAR_BANDS or normalize_unit(info.unit) == "db"
         result = apply_calibration(
             data,
             scale=scale,
@@ -1035,14 +1126,16 @@ class GeoDataEngineAdapter(GeoDataProvider):
             nodata=info.nodata,
             source_dtype=info.dtype,
             unit="flag" if is_qa_band else info.unit,
+            band_name=band,
             calibrated_on_disk=info.calibrated_on_disk,
-            zero_is_nodata=False if is_qa_band else None,
+            zero_is_nodata=False if (is_qa_band or is_sar) else None,
         )
         if record is not None:
             record.update(result.record)
             record["band"] = band
             record["date"] = date
-            record["product"] = self.product or (self._scene_records.get(date) or {}).get("product")
+            record["derived"] = False
+            record["product"] = product_name
             if result.record.get("scale_applied"):
                 record["calibration_source"] = calibration_source
         return result.array
@@ -1056,21 +1149,28 @@ class GeoDataEngineAdapter(GeoDataProvider):
             return None
         scene = self.get_scene(date)
         ref = scene.raster
+        if ref is None:
+            raise ProviderError(f"Scene {date} has no readable raster grid")
         rw, rs, re, rn = ref.bounds
-        # Quick reject in geographic space when the raster is geographic.
         if ref.is_geographic:
             if east <= rw or west >= re or north <= rs or south >= rn:
                 return None
-        with rasterio.open(scene.bands[next(iter(scene.bands))].path) as ds:
-            if not ref.is_geographic:
-                from rasterio.warp import transform_bounds
-
-                w, s, e, n = transform_bounds(
-                    "EPSG:4326", ds.crs, west, south, east, north, densify_pts=21
-                )
-            else:
-                w, s, e, n = west, south, east, north
+        first_real = next(
+            (b for b in scene.bands.values() if not b.derived and not str(b.path).startswith("computed:") and Path(str(b.path)).is_file()),
+            None,
+        )
+        if first_real is None:
+            raise ProviderError(f"Scene {date} has no readable physical raster")
+        with rasterio.open(first_real.path) as ds:
             try:
+                if not ref.is_geographic:
+                    from rasterio.warp import transform_bounds
+
+                    w, s, e, n = transform_bounds(
+                        "EPSG:4326", ds.crs, west, south, east, north, densify_pts=21
+                    )
+                else:
+                    w, s, e, n = west, south, east, north
                 win = rio_from_bounds(w, s, e, n, transform=ds.transform)
             except Exception:
                 return None
@@ -1093,6 +1193,8 @@ class GeoDataEngineAdapter(GeoDataProvider):
         if self._fields_cache is not None:
             return list(self._fields_cache)
         if self.fields_path is None or not self.fields_path.exists():
+            if self._fields_explicit and self.fields_path is not None:
+                raise ProviderError(f"Configured fields GeoJSON does not exist: {self.fields_path}")
             self._fields_cache = []
             return []
         self._fields_cache = _load_fields(self.fields_path)
@@ -1106,6 +1208,8 @@ class GeoDataEngineAdapter(GeoDataProvider):
 
     def field_mask(self, date: str) -> np.ndarray:
         scene = self.get_scene(date)
+        if scene.raster is None:
+            raise ProviderError(f"Scene {date} has no readable raster grid")
         fields = self.list_fields()
         if not fields:
             return np.zeros((scene.raster.height, scene.raster.width), dtype=np.int32)
@@ -1113,23 +1217,28 @@ class GeoDataEngineAdapter(GeoDataProvider):
         from affine import Affine
         from shapely.geometry import shape as shapely_shape
         from shapely.ops import transform as shapely_transform
-        from pyproj import Transformer
+        from pyproj import CRS, Transformer
 
-        # Fields are stored as GeoJSON (WGS84 by default); reproject to the
-        # raster CRS before rasterizing so the mask aligns with the scene grid.
         src_crs = "EPSG:4326"
         if self.fields_path is not None and Path(self.fields_path).exists():
             try:
                 gj = json.loads(Path(self.fields_path).read_text(encoding="utf-8"))
                 crs_name = ((gj.get("crs") or {}).get("properties") or {}).get("name")
-                if crs_name:
-                    src_crs = crs_name
-            except Exception:
-                pass
+                if isinstance(crs_name, str) and crs_name.strip():
+                    src_crs = crs_name.strip()
+            except Exception as exc:
+                raise ProviderError(f"Failed to read CRS from {self.fields_path}: {exc}") from exc
+
+        transformer: Optional[Transformer] = None
+        if not scene.raster.crs:
+            raise ProviderError(f"Scene {date} raster has empty CRS")
         try:
-            transformer = Transformer.from_crs(src_crs, scene.raster.crs, always_xy=True)
-        except Exception:
-            transformer = None
+            if CRS.from_user_input(src_crs) != CRS.from_user_input(scene.raster.crs):
+                transformer = Transformer.from_crs(src_crs, scene.raster.crs, always_xy=True)
+        except Exception as exc:
+            raise ProviderError(
+                f"CRS reprojection failed for {src_crs} -> {scene.raster.crs}: {exc}"
+            ) from exc
 
         def _geom_in_raster_crs(geojson_geom):
             geom = shapely_shape(geojson_geom)
@@ -1138,43 +1247,60 @@ class GeoDataEngineAdapter(GeoDataProvider):
             return geom
 
         t = Affine(*scene.raster.transform)
-        shapes = ((_geom_in_raster_crs(f.geometry), i + 1) for i, f in enumerate(fields))
+        reprojected = [(_geom_in_raster_crs(f.geometry), i + 1) for i, f in enumerate(fields)]
         mask = rio_features.rasterize(
-            shapes,
+            reprojected,
             out_shape=(scene.raster.height, scene.raster.width),
             transform=t,
             fill=0,
             dtype=np.int32,
             all_touched=False,
         )
+        # Fallback for sub-pixel/narrow fields so tiny parcels do not silently vanish
+        present = set(np.unique(mask).tolist())
+        missing_geoms = [(g, idx) for g, idx in reprojected if idx not in present]
+        if missing_geoms:
+            touched = rio_features.rasterize(
+                missing_geoms,
+                out_shape=(scene.raster.height, scene.raster.width),
+                transform=t,
+                fill=0,
+                dtype=np.int32,
+                all_touched=True,
+            )
+            mask = np.where((mask == 0) & (touched > 0), touched, mask)
         return mask
 
     # ------------------------------------------------------------------ #
     def provider_info(self) -> ProviderInfo:
-        scenes = self.list_scenes()
+        scenes = self.list_scenes() if self._scene_dirs else []
         return ProviderInfo(
             name=self.name,
             root=str(self.root),
             synthetic=self.is_synthetic,
+            configured=True,
             scene_count=len(scenes),
             field_count=len(self.list_fields()),
             description=(
                 "Synthetic demonstration dataset (deterministic, seed-fixed)"
                 if self.is_synthetic
-                else "GeoData Engine raster archive"
+                else "GeoData Engine / MPC multi-sensor raster archive"
             ),
             bands_by_scene={s.date: s.band_names for s in scenes},
             satellites_by_scene={
                 d: str((self._scene_records.get(d) or {}).get("satellite") or "unknown")
                 for d in self.scene_dates()
             },
+            sensors_by_scene={
+                d: str((self._scene_records.get(d) or {}).get("sensor") or "unknown")
+                for d in self.scene_dates()
+            },
             products=self.list_products(),
+            collisions=list(self._scene_collisions),
+            discovery_errors=list(self._discovery_errors),
         )
 
 
-# --------------------------------------------------------------------------- #
-# Shared field loading (GeoJSON) — used by both providers
-# --------------------------------------------------------------------------- #
 def _load_fields(path: Path) -> List[FieldInfo]:
     from shapely.geometry import shape as shapely_shape
 
@@ -1182,6 +1308,8 @@ def _load_fields(path: Path) -> List[FieldInfo]:
         import geopandas as gpd
 
         gdf = gpd.read_file(path)
+        if gdf.crs and not gdf.crs.is_geographic:
+            gdf = gdf.to_crs("EPSG:4326")
         records = json.loads(gdf.to_json())["features"]
     except Exception:
         with open(path, "r", encoding="utf-8") as fh:
@@ -1195,24 +1323,30 @@ def _load_fields(path: Path) -> List[FieldInfo]:
         if not geom:
             continue
         shp = shapely_shape(geom)
+        c = shp.centroid
         area_deg2 = abs(shp.area)
-        # Rough hectares conversion at mid-latitude (demo grids are small).
-        lat = float(props.get("centroid", [0, 0])[1]) if "centroid" in props else shp.centroid.y
-        m_per_deg2 = (111_320.0 ** 2) * max(0.2, np.cos(np.deg2rad(lat)))
+        lat = float(props.get("centroid", [0, c.y])[1]) if "centroid" in props else c.y
+        cos_lat = max(1e-6, abs(float(np.cos(np.deg2rad(lat)))))
+        m_per_deg2 = (111_320.0 ** 2) * cos_lat
         area_ha = float(props.get("area_ha", area_deg2 * m_per_deg2 / 10_000.0))
-        fid = str(props.get("id") or feat.get("id") or f"FIELD-{i+1:02d}")
+        fid = str(
+            props.get("id")
+            or props.get("FID")
+            or props.get("field_id")
+            or props.get("Farm_ID")
+            or feat.get("id")
+            or f"FIELD-{i+1:02d}"
+        )
         fields.append(
             FieldInfo(
                 id=fid,
-                name=str(props.get("name", fid)),
-                crop=str(props.get("crop", "unknown")),
+                name=str(props.get("name") or props.get("Name") or fid),
+                crop=str(props.get("crop") or props.get("Crop") or "unknown"),
                 geometry=geom,
                 area_ha=area_ha,
-                centroid=(shp.centroid.x, shp.centroid.y),
+                centroid=(float(c.x), float(c.y)),
                 properties={k: v for k, v in props.items() if k not in ("id", "name", "crop")},
             )
         )
-    # Stable field IDs and mask numbering: sort by id so neither depends on
-    # GeoJSON feature ordering (source-request §3).
     fields.sort(key=lambda f: f.id)
     return fields

@@ -102,7 +102,9 @@ const fa: Messages = {
     anomalyDisclaimer: 'چندضلعی‌های ناهنجاری شواهد انحراف آماری‌اند — نه برچسب تأییدشدهٔ تنش.',
     notDiagnosis: 'امتیازهای ناهنجاری انحراف آماری‌اند و هرگز تشخیص تأییدشدهٔ تنش نیستند.',
     realArchiveNote: 'بایگانی واقعی تصاویر ماهواره‌ای؛ امتیازهای آماری ناهنجاری تشخیص نیستند.',
-    syntheticArchiveNote: 'سنجه‌های نمایشی مصنوعی که توسط تأمین‌کنندهٔ دادهٔ نمایشی بذردار تولید شده‌اند.'
+    syntheticArchiveNote: 'سنجه‌های نمایشی مصنوعی که توسط تأمین‌کنندهٔ دادهٔ نمایشی بذردار تولید شده‌اند.',
+    unconfiguredBadge: 'بایگانی پیکربندی‌نشده',
+    unconfiguredFooter: 'در حال حاضر هیچ بایگانی ماهواره‌ای پیکربندی نشده است. برای بررسی مشاهدات واقعی، GEO_DATA_ENGINE_ROOT را در تنظیمات وارد کنید.'
   },
   layers: {
     rgb: 'رنگ واقعی (RGB)',
@@ -111,10 +113,23 @@ const fa: Messages = {
     savi: 'SAVI (L=۰٫۵)',
     ndmi: 'NDMI (رطوبت)',
     ndwi: 'NDWI (آب)',
+    ndre: 'NDRE (لبهٔ قرمز)',
     lst: 'دمای سطح (حرارتی، کلوین)',
     lstShort: 'دمای سطح (حرارتی)',
+    fmask: 'کیفیت / Fmask v2',
+    vv: 'پس‌پراکندگی S1 VV (دسی‌بل)',
+    vh: 'پس‌پراکندگی S1 VH (دسی‌بل)',
+    vhVv: 'نسبت S1 VH/VV (دسی‌بل)',
+    s1Rgb: 'ترکیب دوپلاریزاسیون S1 (VV/VH)',
     anomaly: 'نقشهٔ حرارتی ناهنجاری (امتیاز — نه برچسب)',
     anomalyShort: 'نقشهٔ حرارتی ناهنجاری'
+  },
+  qaModes: {
+    label: 'فیلتر کیفیت',
+    flags_only: 'flags_only (بدون حذف ابر و برف — پیش‌فرض)',
+    strict_cloud: 'strict_cloud (حذف ابر و سایه؛ حفظ برف)',
+    spatial_outlier_cloud: 'spatial_outlier_cloud (فقط ابرهای ناهنجار طیفی)',
+    hint: 'بیت برف (بیت ۴ Fmask) هرگز ماسک نمی‌شود؛ پیکسل‌های ابری به‌طور پیش‌فرض برای آزمایش ابلیشن باقی می‌مانند.'
   },
   types: {
     spectral_anomaly: 'طیفی',
@@ -219,7 +234,10 @@ const fa: Messages = {
     read3Middle: 'را باز کنید یا برای اجرای بررسی خودکار از',
     read3Console: 'کنسول عامل',
     read3Suffix: 'استفاده کنید.',
-    read4: 'هیچ کلید API لازم نیست — اتصال مدل زبانی و بینایی اختیاری است.'
+    read4: 'هیچ کلید API لازم نیست — اتصال مدل زبانی و بینایی اختیاری است.',
+    unconfiguredTitle: 'هیچ بایگانی ماهواره‌ای پیکربندی نشده است',
+    unconfiguredBody: 'سرویس پشتیبان بدون دادهٔ مصنوعی پیش‌فرض راه‌اندازی شد. برای اتصال GeoDataEngine به بایگانی HLS / Sentinel-1 و فایل مرز قطعه‌ها، صفحهٔ تنظیمات را باز کنید.',
+    openSettings: 'بازکردن تنظیمات →'
   },
   map: {
     layersLabel: 'لایه‌ها',
@@ -255,7 +273,12 @@ const fa: Messages = {
     wgs84BoundsLabel: 'محدودهٔ WGS84',
     cropUnknown: '—',
     showFieldBoundaries: 'نمایش مرز قطعه‌ها',
-    hideFieldBoundaries: 'پنهان‌کردن مرز قطعه‌ها'
+    hideFieldBoundaries: 'پنهان‌کردن مرز قطعه‌ها',
+    sensorLabel: 'حسگر {sensor}',
+    qaModeLabel: 'حالت کیفیت',
+    quarantinedNotice: 'باندهای قرنطینه‌شده: {bands} (مقادیر حرارتی کالیبره‌نشده به‌صورت null کنار گذاشته شدند)',
+    derivedTag: 'مشتق',
+    unconfiguredHint: 'هنوز بایگانی ماهواره‌ای پیکربندی نشده است. برای تنظیم GEO_DATA_ENGINE_ROOT به تنظیمات بروید.'
   },
   expert: {
     title: 'بررسی کارشناسی',
@@ -361,7 +384,38 @@ const fa: Messages = {
     noValidObs: 'هیچ مشاهدهٔ معتبری نیست',
     annotationWord: 'حاشیه‌نویسی',
     fieldWord: 'قطعه',
-    pixelWord: 'پیکسل'
+    pixelWord: 'پیکسل',
+    blindMode: 'حالت بازبینی کور',
+    blindNotice: 'بازبینی کور فعال است — امتیازهای آماری ناهنجاری و ناحیه‌های کشف‌شده پنهان شده‌اند تا برچسب‌گذاری به‌طور مستقل انجام شود.',
+    opticalGroup: 'اپتیکال و لبهٔ قرمز (HLS L30/S30)',
+    sarGroup: 'پس‌پراکندگی راداری (Sentinel-1 دسی‌بل)',
+    qaModeLabel: 'حالت کیفیت',
+    quarantinedNotice: 'قرنطینه‌شده: {bands}',
+    derivedTag: 'مشتق',
+    cyclesTitle: 'استخراج علّی چرخهٔ رشد و مرزهای برداشت',
+    cycleCrop: 'تنظیم نوع محصول',
+    cropSugarcane: 'نیشکر',
+    cropWheat: 'گندم',
+    cropRice: 'برنج',
+    cycleBoundariesCount: '{count} مرز شناسایی‌شده',
+    cycleProvisional: 'موقت',
+    cycleFinal: 'نهایی',
+    cycleTau: 'چرخهٔ {index} · τ={tau} ({days} روز)',
+    cycleOverlong: 'طولانی‌تر از حد انتظار',
+    cycleNoBoundaries: 'در مشاهدات معتبر، هیچ مرز علّی برداشت یا پیری شناسایی نشد.',
+    cycleDisambig: 'بررسی SAR/SWIR: {label} (ΔVH={dvh} dB, ΔNDMI={dndmi})',
+    runQaAblation: 'اجرای ابلیشن کیفیت',
+    runningQaAblation: 'در حال اجرای ابلیشن…',
+    qaAblationTitle: 'مقایسهٔ فیلترهای کیفیت (flags_only در برابر strict_cloud و spatial_outlier_cloud)',
+    qaAblationMode: 'حالت کیفیت',
+    qaAblationRetained: 'مشاهدات حفظ‌شده',
+    qaAblationMeanValid: 'میانگین پیکسل معتبر',
+    qaAblationMedianStd: 'میانهٔ انحراف معیار NDVI',
+    observedStatusLabel: 'وضعیت مشاهده‌شده (محور اول)',
+    agronomicInterpLabel: 'تفسیر زراعی (محور دوم)',
+    evidenceSourceLabel: 'منبع شواهد',
+    blindReviewTag: 'بازبینی کور',
+    unconfiguredHint: 'بایگانی ماهواره‌ای پیکربندی نشده است — برای تنظیم GEO_DATA_ENGINE_ROOT به تنظیمات بروید.'
   },
   workspace: {
     title: 'کشف ناهنجاری',
@@ -457,7 +511,11 @@ const fa: Messages = {
     reviewFailed: 'بازبینی ناموفق بود: {error}',
     revisionAppended: 'نسخه برای {id} افزوده شد (تاریخچه حفظ شد).',
     revisionFailed: 'افزودن نسخه ناموفق بود: {error}',
-    scopeFull: 'کل تاریخچه'
+    scopeFull: 'کل تاریخچه',
+    observedStatus: 'وضعیت مشاهده‌شده',
+    agronomicInterp: 'تفسیر زراعی',
+    evidenceSource: 'منبع شواهد',
+    blindReview: 'بازبینی کور'
   },
   history: {
     title: 'تاریخچهٔ بررسی‌ها',
@@ -517,7 +575,9 @@ const fa: Messages = {
     reanalysis: 'بازتحلیل',
     annotationTaxonomy: 'رده‌بندی حاشیه‌نویسی',
     causesOptional: 'علت‌ها (اختیاری): {list}',
-    loading: 'در حال بارگذاری…'
+    loading: 'در حال بارگذاری…',
+    unconfiguredNotice: 'در حال حاضر هیچ بایگانی ماهواره‌ای پیکربندی نشده است. جایگزین مصنوعی هنگام شروع غیرفعال است.',
+    qaFilterModeLabel: 'حالت فیلتر کیفیت: {mode}'
   },
   validation: {
     title: 'اعتبارسنجی و گزارش‌ها',
@@ -667,7 +727,17 @@ const fa: Messages = {
     maxStepsInline: 'بیشینهٔ گام',
     loading: 'در حال بارگذاری تنظیمات…',
     language: 'زبان',
-    languageNote: 'زبان رابط فقط در همین مرورگر ذخیره می‌شود؛ داده‌ها یا خروجی‌های علمی را تغییر نمی‌دهد.'
+    languageNote: 'زبان رابط فقط در همین مرورگر ذخیره می‌شود؛ داده‌ها یا خروجی‌های علمی را تغییر نمی‌دهد.',
+    fieldsGeojson: 'فایل مرز قطعه‌ها GeoJSON (مسیر)',
+    qaConvention: 'تنظیم دستی قرارداد کیفیت',
+    qaFilterMode: 'حالت فیلتر کیفیت',
+    qaNote: 'بیت برف (بیت ۴ Fmask) هرگز ماسک نمی‌شود؛ حالت flags_only پیکسل‌های ابر را برای آزمایش ابلیشن حفظ می‌کند.',
+    dataProduct: 'نوع محصول داده (دستی)',
+    weatherEnabled: 'لایهٔ هوا فعال باشد',
+    weatherTimeout: 'مهلت زمانی سرویس هوا (ثانیه)',
+    weatherMaxAge: 'بیشینهٔ عمر حافظهٔ موقت هوا (روز)',
+    providerGeodataengine: 'geodataengine (بایگانی واقعی HLS / S1)',
+    providerMock: 'mock (مجموعه‌دادهٔ نمایشی مصنوعی)'
   }
 };
 

@@ -167,6 +167,14 @@
               <span class="chip" style="background:{LABEL_COLORS[a.label] || '#475569'}22; color:{LABEL_COLORS[a.label] || '#94a3b8'}; border-color:{LABEL_COLORS[a.label] || '#475569'}55">
                 {$t(dynamicKey(labelKey(a.label)))}
               </span>
+              {#if a.observed_status || a.agronomic_interpretation || a.blind_review}
+                <div class="text-[10px] text-dim mt-1 space-y-0.5">
+                  {#if a.observed_status}<div>{$t('annotations.observedStatus')}: {a.observed_status.replace(/_/g, ' ')}</div>{/if}
+                  {#if a.agronomic_interpretation}<div>{$t('annotations.agronomicInterp')}: {a.agronomic_interpretation.replace(/_/g, ' ')}</div>{/if}
+                  {#if a.evidence_source}<div>{$t('annotations.evidenceSource')}: {a.evidence_source.replace(/_/g, ' ')}</div>{/if}
+                  {#if a.blind_review}<span class="chip border border-accent/40 text-accent text-[9px]">{$t('annotations.blindReview')}</span>{/if}
+                </div>
+              {/if}
             </td>
             <td class="p-2">
               {a.entity_type === 'field' ? $t('annotations.field') : $t('annotations.pixel')}{#if a.field_id} · {a.field_id}{/if}

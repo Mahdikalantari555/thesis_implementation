@@ -118,6 +118,8 @@ class GeoMemory:
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.execute("PRAGMA journal_mode = WAL")
+        self._conn.execute("PRAGMA busy_timeout = 5000")
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
             # Additive migration for pre-existing databases (dataset
@@ -170,8 +172,6 @@ class GeoMemory:
                 continue
             if isinstance(val, (dict, list)):
                 val = json.dumps(val, ensure_ascii=False)
-            if key == "synthetic":
-                continue
             sets.append(f"{key} = ?")
             vals.append(val)
         if not sets:
@@ -378,6 +378,27 @@ class GeoMemory:
                 else "No matching historical anomaly type for this field in memory."
             ),
         }
+
+    def set_settings(self, values: Dict[str, Any]) -> None:
+        now = _now()
+        with self._lock, self._conn:
+            for k, v in values.items():
+                self._conn.execute(
+                    "INSERT INTO kv_settings (key, value, updated_at) VALUES (?,?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                    (str(k), json.dumps(v), now),
+                )
+
+    def get_settings(self) -> Dict[str, Any]:
+        with self._lock:
+            rows = self._conn.execute("SELECT key, value FROM kv_settings").fetchall()
+        out: Dict[str, Any] = {}
+        for row in rows:
+            try:
+                out[str(row["key"])] = json.loads(row["value"])
+            except Exception:  # noqa: BLE001
+                out[str(row["key"])] = row["value"]
+        return out
 
     def stats(self) -> Dict[str, Any]:
         with self._lock:
