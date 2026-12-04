@@ -47,6 +47,23 @@ openspec change when we start it (per user, 2026-11-07). Items ✅ are done;
 
 ## In progress
 
+- ▶ **physics-guided-hybrid-growth-ad (openspec, 2026-12-04)** — isolated
+  Physics-Guided Hybrid Sugarcane Growth Anomaly Detection study requested by
+  owner (`openspec/changes/physics-guided-hybrid-growth-ad/`,
+  `src/ssl_anomaly/physics_hybrid/`, `scripts/run_physics_hybrid_study.py`,
+  `docs/physics_hybrid_growth_study.md`). Owner choices locked 2026-12-04:
+  (1) **Option 2 primary** process-based branch (daily RUE canopy ODE:
+  `GDD_cum` + `fPAR×PAR` + cardinal temperature + VPD + thermal senescence,
+  fitted with 2-pass contamination trimming on non-censored training cycles,
+  plus Option 1 piecewise GDD curve comparator); (2) **both protocols**
+  (`causal` primary operational + `retrospective` offline comparator);
+  (3) isolated implementation + smoke gate right away. Zero `LST`/`ETa`/`CWSI`
+  inputs (anti-circularity); E1–E5 arms × 3 seeds (`13, 42, 2026`); stage-gated
+  phenology loss active only in vegetative `GDD_cum` `[250, 1450] °C·d`; pixel
+  GeoTIFF exporter included. Unit tests + `--smoke` + `--resume` verified;
+  real-archive execution (task 3.5) handed over to owner (`geo` env). Claims
+  strictly L1–L2 (`stress_ground_truth: "absent"`).
+
 - ▶ **continual-hybrid-representation-design (openspec, 2026-11-26)** — design
   from the owner's requirements document: hybrid pixel + spatial context,
   dual-path phenology, statistical discovery + active learning with quarantine,
