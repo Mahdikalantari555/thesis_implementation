@@ -47,6 +47,8 @@ POSITIVE_LABELS = frozenset({
     "growth_anomaly",
     "possible_vegetation_stress",
     "severe_growth_anomaly",
+    "low_vegetation_activity",
+    "moisture_related_anomaly",
 })
 POSITIVE_OBSERVED_STATUSES = frozenset({
     "gradual_decline",

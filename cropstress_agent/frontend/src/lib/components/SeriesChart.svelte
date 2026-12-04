@@ -7,6 +7,9 @@
    *  - QA-invalid observations render as warning dots, excluded from the line;
    *  - the line only connects consecutive VALID observations.
    */
+  import { createEventDispatcher } from 'svelte';
+  const dispatch = createEventDispatcher();
+
   export let points: Array<{
     date: string;
     value: number | null;
@@ -18,11 +21,12 @@
   export let unit = '';
   export let label = '';
   export let height = 118;
+  export let currentDate = '';
 
   const W = 560;
   const padL = 44;
   const padR = 10;
-  const padT = 10;
+  const padT = 12;
   const padB = 20;
 
   $: n = points.length;
@@ -32,6 +36,7 @@
   $: span = vMax - vMin || Math.abs(vMax) || 1;
   $: lo = vMin - span * 0.12;
   $: hi = vMax + span * 0.12;
+  $: currIdx = currentDate ? points.findIndex((p) => p.date === currentDate) : -1;
 
   function x(i: number): number {
     if (n <= 1) return padL + (W - padL - padR) / 2;
@@ -79,6 +84,9 @@
     <span class="dot" style="background:{color}"></span>
     <span class="name">{label}</span>
     {#if unit}<span class="unit">{unit}</span>{/if}
+    {#if currentDate && currIdx >= 0}
+      <span class="ms-auto text-[10px] text-accent font-mono">📅 {currentDate}</span>
+    {/if}
   </div>
   {#if n === 0}
     <div class="empty">no dates</div>
@@ -89,23 +97,59 @@
       {#if zeroY !== null}
         <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} class="zero" />
       {/if}
+
+      <!-- active date vertical marker line -->
+      {#if currIdx >= 0}
+        <line
+          x1={x(currIdx)}
+          x2={x(currIdx)}
+          y1={padT}
+          y2={height - padB}
+          stroke="#38bdf8"
+          stroke-width="1.5"
+          stroke-dasharray="3 3"
+          opacity="0.85"
+        />
+      {/if}
+
       <path d={linePath} fill="none" stroke={color} stroke-width="1.6" />
       {#each points as p, i}
         {#if p.value !== null && p.value !== undefined}
           <circle
-            cx={x(i)} cy={y(p.value)} r={p.valid === false ? 3.2 : 2.4}
+            cx={x(i)} cy={y(p.value)} r={p.valid === false ? 3.2 : (i === currIdx ? 3.8 : 2.4)}
             fill={p.valid === false ? 'transparent' : color}
-            stroke={p.valid === false ? '#fbbf24' : 'none'}
-            stroke-width="1.4"
+            stroke={p.valid === false ? '#fbbf24' : (i === currIdx ? '#ffffff' : 'none')}
+            stroke-width={i === currIdx ? 1.8 : 1.4}
+            class="point-circle cursor-pointer"
+            role="button"
+            tabindex="0"
+            on:click={() => dispatch('selectDate', p.date)}
+            on:keydown={(e) => { if (e.key === 'Enter') dispatch('selectDate', p.date); }}
           >
-            <title>{tip(p)}</title>
+            <title>{tip(p)} (click to inspect scene date)</title>
           </circle>
+          {#if i === currIdx}
+            <circle
+              cx={x(i)}
+              cy={y(p.value)}
+              r={6.5}
+              fill="none"
+              stroke="#38bdf8"
+              stroke-width="1.8"
+            />
+          {/if}
         {:else}
           <!-- explicit missing-observation marker: never interpolated -->
-          <g class="missing">
+          <g
+            class="missing cursor-pointer"
+            role="button"
+            tabindex="0"
+            on:click={() => dispatch('selectDate', p.date)}
+            on:keydown={(e) => { if (e.key === 'Enter') dispatch('selectDate', p.date); }}
+          >
             <line x1={x(i) - 3} x2={x(i) + 3} y1={height - padB - 4} y2={height - padB - 10} />
             <line x1={x(i) - 3} x2={x(i) + 3} y1={height - padB - 10} y2={height - padB - 4} />
-            <title>{tip(p)}</title>
+            <title>{tip(p)} (click to inspect scene date)</title>
           </g>
         {/if}
       {/each}

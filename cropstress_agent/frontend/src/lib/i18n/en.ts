@@ -148,9 +148,12 @@ const en = {
   labels: {
     normal: 'Normal',
     growth_anomaly: 'Growth anomaly',
+    low_vegetation_activity: 'Low vegetation activity',
+    moisture_related_anomaly: 'Moisture-related anomaly',
     possible_vegetation_stress: 'Possible vegetation stress',
     severe_growth_anomaly: 'Severe growth anomaly',
     uncertain: 'Uncertain',
+    nodata: 'NoData',
     not_assessable: 'Not assessable'
   },
   statuses: {
@@ -424,6 +427,14 @@ const en = {
     unconfiguredHint: 'No satellite archive configured — open Settings to configure GEO_DATA_ENGINE_ROOT.',
     patchMode: '⊞ pixel patch',
     patchHint: 'Click pixels (or Shift+click) to build a pixel-level batch annotation.',
+    patchSizeLabel: 'Patch footprint',
+    patch1x1: '1×1',
+    patch3x3: '3×3 (9px)',
+    patch5x5: '5×5 (25px)',
+    pixelAtDateStats: 'Pixel stats at {date}',
+    valueAtDate: 'Value at date',
+    baseline30d: '30d baseline median',
+    deltaBaseline: 'Δ vs baseline',
     selectedPixelsCount: '{count} pixel(s) selected for batch labeling',
     clearSelectedPixels: 'Clear selection',
     removePixel: 'Remove pixel',

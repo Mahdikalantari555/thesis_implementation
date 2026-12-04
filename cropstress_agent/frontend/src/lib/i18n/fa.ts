@@ -142,9 +142,12 @@ const fa: Messages = {
   labels: {
     normal: 'نرمال',
     growth_anomaly: 'ناهنجاری رشد',
+    low_vegetation_activity: 'فعالیت رویشی اندک',
+    moisture_related_anomaly: 'ناهنجاری مرتبط با رطوبت',
     possible_vegetation_stress: 'تنش احتمالی پوشش گیاهی',
     severe_growth_anomaly: 'ناهنجاری شدید رشد',
     uncertain: 'نامطمئن',
+    nodata: 'بدون داده',
     not_assessable: 'قابل ارزیابی نیست'
   },
   statuses: {
@@ -418,6 +421,14 @@ const fa: Messages = {
     unconfiguredHint: 'بایگانی ماهواره‌ای پیکربندی نشده است — برای تنظیم GEO_DATA_ENGINE_ROOT به تنظیمات بروید.',
     patchMode: '⊞ دستهٔ پیکسل',
     patchHint: 'روی پیکسل‌ها کلیک کنید (یا Shift+کلیک) تا دستهٔ برچسب‌گذاری در سطح پیکسل بسازید.',
+    patchSizeLabel: 'ابعاد پچ انتخابی',
+    patch1x1: '۱×۱',
+    patch3x3: '۳×۳ (۹ پیکسل)',
+    patch5x5: '۵×۵ (۲۵ پیکسل)',
+    pixelAtDateStats: 'آمار پیکسل در تاریخ {date}',
+    valueAtDate: 'مقدار در تاریخ',
+    baseline30d: 'میانه خط پایه ۳۰ روزه',
+    deltaBaseline: 'انحراف نسبت به خط پایه',
     selectedPixelsCount: '{count} پیکسل برای برچسب‌گذاری دسته‌ای انتخاب شد',
     clearSelectedPixels: 'پاک‌کردن انتخاب',
     removePixel: 'حذف پیکسل',

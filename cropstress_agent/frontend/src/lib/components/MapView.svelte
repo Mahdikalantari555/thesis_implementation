@@ -19,6 +19,8 @@
   /** Multi-pixel ROI/patch selection state (used in expert pixel-patch mode). */
   export let batchMode = false;
   export let selectedPixels: Array<{ lon: number; lat: number; field_id?: string | null }> = [];
+  /** Currently active inspected pixel in single-pixel mode */
+  export let inspectedPixel: { lon: number; lat: number } | null = null;
 
   let container: HTMLDivElement;
   let map: any = null;
@@ -178,7 +180,8 @@
           },
           fields: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           anomalies: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-          selectedPixelsSrc: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+          selectedPixelsSrc: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          inspectedPixelSrc: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
         },
         layers: [
           { id: 'background', type: 'background', paint: { 'background-color': '#0a0f14' } },
@@ -244,6 +247,29 @@
               'circle-radius': 6,
               'circle-color': '#f59e0b',
               'circle-stroke-width': 2,
+              'circle-stroke-color': '#ffffff'
+            }
+          },
+          {
+            id: 'inspected-pixel-pulse',
+            type: 'circle',
+            source: 'inspectedPixelSrc',
+            paint: {
+              'circle-radius': 11,
+              'circle-color': '#06b6d4',
+              'circle-opacity': 0.4,
+              'circle-stroke-width': 2.5,
+              'circle-stroke-color': '#22d3ee'
+            }
+          },
+          {
+            id: 'inspected-pixel-dot',
+            type: 'circle',
+            source: 'inspectedPixelSrc',
+            paint: {
+              'circle-radius': 4.5,
+              'circle-color': '#0891b2',
+              'circle-stroke-width': 1.5,
               'circle-stroke-color': '#ffffff'
             }
           }
@@ -345,6 +371,19 @@
         }))
       });
     }
+    const ip: any = map.getSource('inspectedPixelSrc');
+    if (ip) {
+      ip.setData({
+        type: 'FeatureCollection',
+        features: inspectedPixel && Number.isFinite(inspectedPixel.lon) && Number.isFinite(inspectedPixel.lat)
+          ? [{
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'Point', coordinates: [inspectedPixel.lon, inspectedPixel.lat] }
+            }]
+          : []
+      });
+    }
     for (const id of ['field-fill', 'field-line']) {
       if (map.getLayer(id)) {
         map.setLayoutProperty(id, 'visibility', $fieldBoundariesVisible ? 'visible' : 'none');
@@ -364,7 +403,7 @@
     }
   }
 
-  $: if (map && ready) syncAll(), date, layer, qaMode, fieldsGeo, anomaliesGeo, selectedField, selectedPixels, $fieldBoundariesVisible;
+  $: if (map && ready) syncAll(), date, layer, qaMode, fieldsGeo, anomaliesGeo, selectedField, selectedPixels, inspectedPixel, $fieldBoundariesVisible;
 
   // Re-frame when the scene extent arrives (async metadata load) or changes.
   $: if (map && ready && (sceneBounds || fieldsGeo || anomaliesGeo)) applyBounds();

@@ -95,7 +95,24 @@
     pixel_col?: number | null;
     field_id?: string | null;
   };
+  let patchSize: '1x1' | '3x3' | '5x5' = '1x1';
   let selectedPixels: SelectedPixel[] = [];
+
+  function expandPatch(lon: number, lat: number, size: '1x1' | '3x3' | '5x5', fieldId?: string | null): SelectedPixel[] {
+    const half = size === '5x5' ? 2 : size === '3x3' ? 1 : 0;
+    const step = 0.00027; // ~30m Landsat/HLS pixel grid step in degrees
+    const pts: SelectedPixel[] = [];
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
+        pts.push({
+          lon: Number((lon + dx * step).toFixed(6)),
+          lat: Number((lat + dy * step).toFixed(6)),
+          field_id: fieldId
+        });
+      }
+    }
+    return pts;
+  }
   let batchMsg = '';
   let batchSubmitting = false;
   let queueOpen = false;
@@ -328,16 +345,43 @@
   }
 
   function onMapInspect(ev: CustomEvent) {
-    if (mode === 'pixel') loadPixel(ev.detail.lon, ev.detail.lat);
-    else if (mode === 'patch') addPixelToBatch({ lon: ev.detail.lon, lat: ev.detail.lat, field_id: selectedField });
+    if (mode === 'pixel') {
+      loadPixel(ev.detail.lon, ev.detail.lat);
+    } else if (mode === 'patch') {
+      const patch = expandPatch(ev.detail.lon, ev.detail.lat, patchSize, selectedField);
+      patch.forEach(addPixelToBatch);
+    }
   }
   function onAddBatchPixel(ev: CustomEvent) {
-    addPixelToBatch({ lon: ev.detail.lon, lat: ev.detail.lat, field_id: selectedField });
+    const patch = expandPatch(ev.detail.lon, ev.detail.lat, patchSize, selectedField);
+    patch.forEach(addPixelToBatch);
     if (mode === 'pixel') loadPixel(ev.detail.lon, ev.detail.lat);
   }
   function onSelectField(ev: CustomEvent) {
     selectedField = ev.detail;
     if (mode === 'field') loadField(ev.detail);
+  }
+
+  $: activeObsAtDate = hist?.entity?.type === 'pixel'
+    ? (hist.observations || []).find((o: any) => o.date === date)
+    : null;
+
+  function baseline30dStats(varName: string, targetDate: string) {
+    if (!hist || !targetDate) return null;
+    const obs = (hist.observations || []).filter(
+      (o: any) => o.in_scene !== false && o.observation_valid !== false && o.values?.[varName] != null
+    );
+    const targetTime = new Date(targetDate).getTime();
+    if (isNaN(targetTime)) return null;
+    const windowMs = 30 * 24 * 3600 * 1000;
+    const nearby = obs.filter((o: any) => {
+      const t = new Date(o.date).getTime();
+      return !isNaN(t) && Math.abs(t - targetTime) <= windowMs && o.date !== targetDate;
+    });
+    if (!nearby.length) return null;
+    const vals = nearby.map((o: any) => Number(o.values[varName])).sort((a: number, b: number) => a - b);
+    const median = vals[Math.floor(vals.length / 2)];
+    return { median, n: vals.length };
   }
 
   function toggleVar(v: string) {
@@ -528,6 +572,23 @@
       <button class="px-3 py-1.5 text-xs {mode === 'field' ? 'bg-accent/20 text-accent' : 'bg-panel text-dim'}"
               on:click={() => (mode = 'field')}>{$t('expert.fieldMode')}</button>
     </div>
+    {#if mode === 'patch'}
+      <div class="flex items-center gap-1 bg-panel border border-border rounded-md px-1.5 py-0.5">
+        <span class="text-[10px] text-dim uppercase">{$t('expert.patchSizeLabel')}</span>
+        <button
+          class="px-2 py-0.5 text-xs rounded {patchSize === '1x1' ? 'bg-accent/20 text-accent font-semibold' : 'text-dim hover:text-txt'}"
+          on:click={() => (patchSize = '1x1')}
+        >{$t('expert.patch1x1')}</button>
+        <button
+          class="px-2 py-0.5 text-xs rounded {patchSize === '3x3' ? 'bg-accent/20 text-accent font-semibold' : 'text-dim hover:text-txt'}"
+          on:click={() => (patchSize = '3x3')}
+        >{$t('expert.patch3x3')}</button>
+        <button
+          class="px-2 py-0.5 text-xs rounded {patchSize === '5x5' ? 'bg-accent/20 text-accent font-semibold' : 'text-dim hover:text-txt'}"
+          on:click={() => (patchSize = '5x5')}
+        >{$t('expert.patch5x5')}</button>
+      </div>
+    {/if}
     <select class="input text-xs py-1.5" bind:value={layer}>
       {#each LAYERS as l}<option value={l.id}>{$t(l.key)}</option>{/each}
     </select>
@@ -568,6 +629,7 @@
         selectedField={selectedField}
         batchMode={mode === 'patch'}
         selectedPixels={selectedPixels}
+        inspectedPixel={hist?.entity?.type === 'pixel' ? { lon: hist.entity.lon, lat: hist.entity.lat } : null}
         on:inspect={onMapInspect}
         on:addBatchPixel={onAddBatchPixel}
         on:selectField={onSelectField}
@@ -775,6 +837,44 @@
           <div class="text-[11px] text-warn/90 mt-1">{hist.note}</div>
         </div>
 
+        <!-- at-a-glance date metrics banner (inspected pixel) -->
+        {#if hist.entity.type === 'pixel'}
+          {@const primaryVar = activeVars.includes('ndvi') ? 'ndvi' : (activeVars[0] || 'ndvi')}
+          {@const currentVal = activeObsAtDate?.values?.[primaryVar]}
+          {@const b30 = baseline30dStats(primaryVar, date)}
+          {@const delta = (currentVal != null && b30?.median != null) ? (currentVal - b30.median) : null}
+          <div class="panel p-2.5 border-border flex items-center justify-between gap-3 flex-wrap text-xs font-mono">
+            <div class="flex items-center gap-2">
+              <span class="text-accent font-semibold">📅 {date || '—'}</span>
+              <span class="text-dim">({$t('expert.pixelAtDateStats')})</span>
+            </div>
+            <div class="flex items-center gap-3 flex-wrap">
+              <div>
+                <span class="text-dim uppercase">{primaryVar}:</span>
+                <span class="font-semibold text-txt">{currentVal != null ? fmt(currentVal, 4) : '—'}</span>
+              </div>
+              {#if b30}
+                <div>
+                  <span class="text-dim">{$t('expert.baseline30d')}:</span>
+                  <span class="text-txt">{fmt(b30.median, 4)}</span>
+                </div>
+                <div>
+                  <span class="text-dim">{$t('expert.deltaBaseline')}:</span>
+                  <span class="{delta != null && delta < -0.1 ? 'text-warn font-semibold' : 'text-txt'}">
+                    {delta != null ? (delta > 0 ? `+${fmt(delta, 4)}` : fmt(delta, 4)) : '—'}
+                  </span>
+                </div>
+              {/if}
+              <div>
+                <span class="text-dim">QA:</span>
+                <span class="{activeObsAtDate?.observation_valid ? 'text-emerald-400' : 'text-warn'}">
+                  {activeObsAtDate ? (activeObsAtDate.observation_valid ? '✓ Valid' : '✗ Flagged') : 'No Obs'}
+                </span>
+              </div>
+            </div>
+          </div>
+        {/if}
+
         <!-- variable toggles (Optical & Red-Edge vs SAR Backscatter) -->
         <div class="panel p-2.5 space-y-2">
           <div>
@@ -819,6 +919,8 @@
                   unit={unitFor(v)}
                   color={VAR_COLORS[v] || '#35d0a5'}
                   points={pointsFor(v)}
+                  currentDate={date}
+                  on:selectDate={(e) => { date = e.detail; if (form.scope === 'single') form.dateStart = form.dateEnd = e.detail; }}
                 />
               {/each}
             </div>
@@ -836,6 +938,8 @@
                   unit={unitFor(v)}
                   color={VAR_COLORS[v] || '#38bdf8'}
                   points={pointsFor(v)}
+                  currentDate={date}
+                  on:selectDate={(e) => { date = e.detail; if (form.scope === 'single') form.dateStart = form.dateEnd = e.detail; }}
                 />
               {/each}
             </div>
@@ -871,6 +975,8 @@
                 unit=""
                 color="#a3e635"
                 points={smoothedPoints()}
+                currentDate={date}
+                on:selectDate={(e) => { date = e.detail; if (form.scope === 'single') form.dateStart = form.dateEnd = e.detail; }}
               />
               <div class="flex flex-wrap gap-1.5 text-[11px] font-mono">
                 {#each cyclesRes.cycles || [] as c}

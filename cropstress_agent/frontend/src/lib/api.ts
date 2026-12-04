@@ -151,9 +151,12 @@ function qs(params: Record<string, any>): string {
 export const LABEL_COLORS: Record<string, string> = {
   normal: '#35d0a5',
   growth_anomaly: '#fbbf24',
+  low_vegetation_activity: '#fb923c',
+  moisture_related_anomaly: '#38bdf8',
   possible_vegetation_stress: '#fb923c',
   severe_growth_anomaly: '#fb7185',
   uncertain: '#94a3b8',
+  nodata: '#64748b',
   not_assessable: '#64748b'
 };
 
@@ -163,9 +166,12 @@ export const LABEL_COLORS: Record<string, string> = {
 export const LABEL_TEXT: Record<string, string> = {
   normal: 'Normal',
   growth_anomaly: 'Growth anomaly',
+  low_vegetation_activity: 'Low vegetation activity',
+  moisture_related_anomaly: 'Moisture-related anomaly',
   possible_vegetation_stress: 'Possible vegetation stress',
   severe_growth_anomaly: 'Severe growth anomaly',
   uncertain: 'Uncertain',
+  nodata: 'NoData',
   not_assessable: 'Not assessable'
 };
 

@@ -1,15 +1,32 @@
 # Project To-Do & Open Questions (`thesis_implementation`)
 
 **Last updated:** 2026-12-04  
-**Active OpenSpec change:** `openspec/changes/multi-method-anomaly-benchmark-and-desk`  
+**Active OpenSpec change:** `openspec/changes/cropstress-independent-labeling-studio`  
 **Decision record:** `docs/decisions/2026-12-04_mpc_workflow_and_platform_modernization.md`
 
 ---
 
 ## 1. Completed Recently (2026-12-04)
 
+- [x] Implemented dedicated **Labeling Studio** workspace (`platform/src/views/LabelingStudio.tsx` + `platform/src/components/labeling/*`) for independent, reproducible, evidence-based pixel & patch sugarcane anomaly labeling.
+- [x] Enforced **Blind Review Mode by default**: detector predictions, anomaly scores, and model rankings are strictly hidden to eliminate confirmation bias during annotation, with optional unblind toggle clearly tagging records as non-blind.
+- [x] Integrated comprehensive multi-sensor evidence layers:
+  - Vegetation (`NDVI`, `SAVI`, `EVI`)
+  - Moisture & Surface (`NDMI`, `MSI`, `LST`, `TVDI`)
+  - Energy & Water Balance (`ETa`, `ETrF`, `CWSI_ET` where available)
+  - Temporal & phenological inspection: historical baseline curve, field mean, inspection date marker, stage $\tau$, and temporal deviation $\Delta$.
+  - Honest missing observation rendering (`absent`): missing data is never substituted or interpreted as evidence of stress.
+- [x] Standardized 6-class non-causal observable taxonomy (`normal`, `growth_anomaly`, `low_vegetation_activity`, `moisture_related_anomaly`, `uncertain`, `nodata`), 10 supporting evidence tags, two-axis status (`observed_status` + `agronomic_interpretation`), and criteria rule snapshot recording (`rule_id`, version, thresholds, consulted indicators).
+- [x] Built review drawer with class counts, filters, criteria snapshot inspector, CSV + GeoJSON export, and live sync with `cropstress_agent` backend (`/api/annotations/batch`).
+- [x] Verified full bilingual key parity (`en.ts` / `fa.ts`), 16/16 passing unit tests (`labelingStorage.test.ts`, `datasetLoader.test.ts`, `deskBenchmark.test.ts`), clean build & lint, and headless Playwright visual verification in EN and FA RTL.
 - [x] Implemented multi-method phenology-aware pixel benchmark (`M1 phenology_robust_z`, `M2 isolation_forest`, `M3 ssl_temporal_ae`, `M4 olmoearth_phase_if` adapter) and disjoint-field HITL calibration/evaluation (`M5 hitl_calibrated_meta`) in `cropstress_agent/backend/app/detection/benchmark.py` + `scripts/run_mpc_benchmark.py`.
 - [x] Added backend endpoints (`/api/benchmark/*`, `/api/fields/{field_id}/persistent-anomalies`, `/api/export/pixel-anomalies`) and upgraded `platform/src/views/AnomalyDesk.tsx` with multi-layer pixel/field maps (`DeskMap`), 3 synchronized timelines (`DeskMultiTimelines`), and live `CropStressBridgePanel`.
+- [x] Implemented and verified `cropstress-agent-frontend-expert-labeling` in `cropstress_agent/frontend`:
+  - Added inspected pixel pin rendering with cyan pulse ring (`inspected-pixel-pulse` and `inspected-pixel-dot`) in `MapView.svelte`.
+  - Added interactive multi-pixel patch expansion modes (`1×1`, `3×3 [9px]`, `5×5 [25px]`) for spatial patch labeling in `/expert`.
+  - Added interactive bi-directional date sync in `SeriesChart.svelte` with dashed vertical line at `currentDate` and clickable observation points dispatching `selectDate` to switch map rasters and readouts.
+  - Added at-a-glance date metrics banner on inspected pixel (active value, 30-day baseline median, $\Delta$ deviation, QA validity).
+  - Aligned 6-class taxonomy colors and bilingual dictionaries (`en.ts` / `fa.ts`), verified with `npm test` (8/8 tests pass), `npm run check` (0 errors, 0 warnings), and `npm run build` (SvelteKit static build exit 0).
 - [x] Modernized all 9 `platform/` views onto reactive dataset state (`platform/src/utils/datasetLoader.ts` + `AnalysisContext.tsx` + `DatasetScopeControl.tsx`): supports custom GeoJSON upload (e.g., 32-field `Farms_subset.geojson`), live `cropstress_agent` sync, or fallback registry with zero fabricated `0.000` fallbacks.
 - [x] Retired legacy METRIC / `B0`/`B1`/`STS-Net`/`Tiny-CNN-Mamba`/`Time2Agri` catalog in `platform/src/data/{channels,data}.ts` and bilingual dictionaries (`en.ts`, `fa.ts`) in favor of `M1–M5`.
 - [x] Verified `platform` build, lint, 9/9 Node unit tests (`datasetLoader.test.ts` + `deskBenchmark.test.ts`), and headless Chromium Round-2 visual verification (EN + FA RTL, 32-field GeoJSON upload, zero console/page errors).

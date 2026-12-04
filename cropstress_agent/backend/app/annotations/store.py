@@ -35,9 +35,12 @@ logger = get_logger("annotations")
 DEFAULT_LABELS: Tuple[str, ...] = (
     "normal",
     "growth_anomaly",
+    "low_vegetation_activity",
+    "moisture_related_anomaly",
+    "uncertain",
+    "nodata",
     "possible_vegetation_stress",
     "severe_growth_anomaly",
-    "uncertain",
     "not_assessable",
 )
 
