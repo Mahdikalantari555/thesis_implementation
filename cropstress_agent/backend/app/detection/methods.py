@@ -21,8 +21,10 @@ def _nan_cols(X: np.ndarray) -> np.ndarray:
     X = np.asarray(X, dtype=np.float64)
     if not np.isnan(X).any():
         return X
-    with np.errstate(invalid="ignore"):
-        med = np.nanmedian(X, axis=0)
+    med = np.zeros(X.shape[1], dtype=np.float64)
+    has_finite = np.isfinite(X).any(axis=0)
+    if has_finite.any():
+        med[has_finite] = np.nanmedian(X[:, has_finite], axis=0)
     med = np.where(np.isfinite(med), med, 0.0)
     inds = np.where(np.isnan(X))
     X = X.copy()
@@ -59,16 +61,25 @@ def robust_zscore(X: np.ndarray, valid: Optional[np.ndarray] = None) -> np.ndarr
     X = np.asarray(X, dtype=np.float64)
     if X.shape[1] == 0:
         return np.full(X.shape[0], np.nan, dtype=np.float64)
-    with np.errstate(invalid="ignore"):
-        med = np.nanmedian(X, axis=0)
-        mad = np.nanmedian(np.abs(X - med), axis=0)
-        std = np.nanstd(X, axis=0)
+    has_finite_col = np.isfinite(X).any(axis=0)
+    med = np.full(X.shape[1], np.nan, dtype=np.float64)
+    mad = np.full(X.shape[1], np.nan, dtype=np.float64)
+    std = np.full(X.shape[1], np.nan, dtype=np.float64)
+    if has_finite_col.any():
+        X_ok = X[:, has_finite_col]
+        med_ok = np.nanmedian(X_ok, axis=0)
+        med[has_finite_col] = med_ok
+        mad[has_finite_col] = np.nanmedian(np.abs(X_ok - med_ok), axis=0)
+        std[has_finite_col] = np.nanstd(X_ok, axis=0)
     scale = 1.4826 * mad
     scale = np.where(np.isfinite(scale) & (scale >= EPS), scale, std)
     safe_scale = np.where(np.isfinite(scale) & (scale >= EPS), scale, np.nan)
     with np.errstate(invalid="ignore", divide="ignore"):
         z = np.abs((X - med) / safe_scale)
-        zmax = np.nanmax(z, axis=1)
+    has_finite_row = np.isfinite(z).any(axis=1)
+    zmax = np.full(X.shape[0], np.nan, dtype=np.float64)
+    if has_finite_row.any():
+        zmax[has_finite_row] = np.nanmax(z[has_finite_row], axis=1)
     zmax = np.where(np.isfinite(zmax), zmax, np.nan)
     if valid is not None:
         zmax = np.where(np.asarray(valid, dtype=bool), zmax, np.nan)
@@ -244,11 +255,17 @@ def causal_temporal_deviation_scores(
             continue
         if not valid[i]:
             continue
-        with np.errstate(invalid="ignore", divide="ignore"):
-            med = np.nanmedian(history, axis=0)
-            mad = np.nanmedian(np.abs(history - med), axis=0)
-            robust_scale = 1.4826 * mad
-            std = np.nanstd(history, axis=0)
+        med = np.full(n_samples, np.nan, dtype=np.float64)
+        mad = np.full(n_samples, np.nan, dtype=np.float64)
+        std = np.full(n_samples, np.nan, dtype=np.float64)
+        has_hist = counts > 0
+        if has_hist.any():
+            hist_ok = history[:, has_hist]
+            med_ok = np.nanmedian(hist_ok, axis=0)
+            med[has_hist] = med_ok
+            mad[has_hist] = np.nanmedian(np.abs(hist_ok - med_ok), axis=0)
+            std[has_hist] = np.nanstd(hist_ok, axis=0)
+        robust_scale = 1.4826 * mad
         scale = np.where(
             np.isfinite(robust_scale) & (robust_scale > EPS),
             robust_scale,
@@ -341,8 +358,16 @@ def block_reduce(arr: np.ndarray, patch_size: int, func=np.nanmean) -> Tuple[np.
         .reshape(hr * wr, patch_size * patch_size)
     )
     finite = np.isfinite(blocks)
-    frac = finite.mean(axis=1)
-    with np.errstate(invalid="ignore"):
-        vals = func(blocks, axis=1)
+    counts = finite.sum(axis=1)
+    frac = counts / float(patch_size * patch_size)
+    vals = np.full(hr * wr, np.nan, dtype=np.float64)
+    if func is np.nanmean:
+        totals = np.where(finite, blocks, 0.0).sum(axis=1)
+        np.divide(totals, counts, out=vals, where=counts > 0)
+    else:
+        non_empty = counts > 0
+        if non_empty.any():
+            with np.errstate(invalid="ignore"):
+                vals[non_empty] = func(blocks[non_empty], axis=1)
     vals = np.where(np.isfinite(vals), vals, np.nan)
     return vals, frac

@@ -11,8 +11,14 @@
 // of a string literal is far faster for the browser than an 86 MB object
 // literal, and keeps the single-file offline build intact.
 import farmsKhuzestanData from './farms_khuzestan.json';
-import khuSeriesRaw from './series_khuzestan.json?raw';
 import { CHANNELS, CHANNEL_NAMES, type ChannelSpec, type ScoreProvenanceState } from './channels';
+
+const SERIES_MODULES = import.meta.glob('./series_khuzestan.json', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const khuSeriesRaw: string | null = SERIES_MODULES['./series_khuzestan.json'] ?? null;
 
 export type ModelId =
   | 'b0_calendar'
@@ -179,7 +185,17 @@ export const fieldById = (id: string): Field => FIELDS.find(f => f.id === id) ??
 // ── Time axis: single source of truth ────────────────────────────────────────
 // The axis is EVERY acquisition date of the archive (contract v4/v5 payload,
 // first row -> last row); every slider, chart and label derives from it.
-const KHU_SERIES = JSON.parse(khuSeriesRaw) as SeriesPayload;
+const EMPTY_SERIES_PAYLOAD: V5Payload = {
+  contractVersion: 5,
+  axis: [],
+  collinearity: '',
+  checkpoints: {},
+  scoreFormulas: {},
+  fields: {},
+};
+const KHU_SERIES: SeriesPayload = khuSeriesRaw
+  ? (JSON.parse(khuSeriesRaw) as SeriesPayload)
+  : EMPTY_SERIES_PAYLOAD;
 
 /**
  * Causal stress flag per observation (contract v5): "normal" /
@@ -290,8 +306,8 @@ const payloadHasModelScores = Object.values(KHU_SERIES.fields).some(f =>
   Object.values(f.scoreProvenance).some(runs => runs.some(([state]) => state === "model")),
 );
 export const DATA_PROVENANCE = {
-  /** Series actually rendered by the views. */
-  source: "series_khuzestan.json",
+  /** Series actually rendered by the views (explicitly "absent" if not exported yet). */
+  source: khuSeriesRaw ? "series_khuzestan.json" : "absent",
   exporter: "scripts/export_platform_data.py",
   /** True while NO observation carries a model-backed score (v5: slots are
    * absent, not proxy — there is no proxy fallback anymore). */

@@ -39,6 +39,7 @@ def settings(demo_small, tmp_path_factory):
         max_agent_steps=14,
         precompute_anomalies=False,
         log_level="WARNING",
+        api_token="",
     )
 
 

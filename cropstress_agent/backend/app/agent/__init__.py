@@ -12,6 +12,7 @@ Components (explicit, no heavy framework):
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Optional
 
 from ..config import Settings, load_settings
@@ -25,7 +26,7 @@ class AgentServices:
     """Builds and caches all services an investigation needs."""
 
     def __init__(self, settings: Optional[Settings] = None):
-        self.settings = settings or load_settings()
+        self.settings = replace(settings) if settings is not None else load_settings()
         self._ctx: Optional[AgentContext] = None
         self._jobs: Optional[JobManager] = None
 
@@ -133,8 +134,12 @@ _services: Optional[AgentServices] = None
 
 def get_services(settings: Optional[Settings] = None) -> AgentServices:
     global _services
+    if settings is not None:
+        if _services is None or _services.settings != settings:
+            _services = AgentServices(settings)
+        return _services
     if _services is None:
-        _services = AgentServices(settings)
+        _services = AgentServices()
     return _services
 
 

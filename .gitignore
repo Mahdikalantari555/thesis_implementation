@@ -67,13 +67,19 @@ releases/
 reports/figures/*.html
 reports/figures/*.png
 
-# Platform (React/Vite) build artifacts
+# Platform (React/Vite) and CropStress (SvelteKit) build artifacts
+node_modules/
+.svelte-kit/
 platform/node_modules/
 platform/dist/
 platform/.vite/
 platform/.vite-temp/
 platform/.pnpm-store/
 platform/.tmpbuild/
+cropstress_agent/frontend/node_modules/
+cropstress_agent/frontend/.svelte-kit/
+cropstress_agent/frontend/build/
+cropstress_agent/frontend/dist/
 
 
 # AI Tools

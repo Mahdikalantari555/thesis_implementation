@@ -75,6 +75,16 @@ def _doy(scene_key: str) -> int:
     return datetime.strptime(date_part, "%Y-%m-%d").timetuple().tm_yday
 
 
+def _safe_nanmean_axis0(arr: np.ndarray) -> np.ndarray:
+    """Column-wise mean over finite entries; all-NaN columns stay NaN with no warning."""
+    finite = np.isfinite(arr)
+    counts = finite.sum(axis=0)
+    total = np.where(finite, arr, 0.0).sum(axis=0)
+    out = np.full(arr.shape[1], np.nan, dtype=np.float64)
+    np.divide(total, counts, out=out, where=counts > 0)
+    return out
+
+
 def _geojson_area_ha(geom: Dict[str, Any]) -> float:
     from shapely.geometry import shape
 
@@ -420,8 +430,7 @@ class AnomalyEngine:
         ensemble = np.full(n, np.nan, dtype=np.float64)
         if ranks:
             stack = np.vstack([r for r in ranks.values()])
-            with np.errstate(invalid="ignore"):
-                ensemble = np.nanmean(stack, axis=0)
+            ensemble = _safe_nanmean_axis0(stack)
             ensemble = np.where(valid & np.isfinite(ensemble), ensemble, np.nan)
         else:
             stack = np.full((1, n), np.nan)
@@ -432,8 +441,7 @@ class AnomalyEngine:
             agreement += valid & np.isfinite(r) & (r >= rank_floor)
 
         high = np.where(np.isfinite(stack) & (stack >= rank_floor), stack, np.nan)
-        with np.errstate(invalid="ignore"):
-            support = np.nanmean(high, axis=0)
+        support = _safe_nanmean_axis0(high)
         support = np.where(np.isfinite(support), support, ensemble)
         support = np.where(valid & np.isfinite(support), support, np.nan)
         threshold = rank_floor
@@ -587,14 +595,23 @@ class AnomalyEngine:
             if int(m.sum()) < 8:
                 continue
             sub = X[m]
-            with np.errstate(invalid="ignore"):
-                med = np.nanmedian(sub, axis=0)
-                mad = np.nanmedian(np.abs(sub - med), axis=0)
-                std = np.nanstd(sub, axis=0)
+            finite = np.isfinite(sub)
+            has_finite = finite.any(axis=0)
+            n_cols = sub.shape[1]
+            med = np.full(n_cols, np.nan, dtype=np.float64)
+            mad = np.full(n_cols, np.nan, dtype=np.float64)
+            std = np.full(n_cols, np.nan, dtype=np.float64)
+            if has_finite.any():
+                sub_ok = sub[:, has_finite]
+                med_ok = np.nanmedian(sub_ok, axis=0)
+                med[has_finite] = med_ok
+                mad[has_finite] = np.nanmedian(np.abs(sub_ok - med_ok), axis=0)
+                std[has_finite] = np.nanstd(sub_ok, axis=0)
             scale = 1.4826 * mad
             scale = np.where(np.isfinite(scale) & (scale > eps), scale, std + eps)
             scale = np.where(np.isfinite(scale) & (scale > eps), scale, 1.0)
-            Xn[m] = (sub - med) / scale
+            with np.errstate(invalid="ignore", divide="ignore"):
+                Xn[m] = (sub - med) / scale
         Xn[~valid] = np.nan
         return Xn
 
