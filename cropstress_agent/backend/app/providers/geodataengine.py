@@ -156,6 +156,22 @@ def _parse_gde_mtl(path: Path) -> Dict[str, Any]:
             break
     if platform:
         out["platform"] = platform
+
+    # Parse radiometry (e.g. Sentinel-1 RTC {"measure": "gamma0", "scale": "linear power", "output_nodata": 0.0})
+    rad = raw.get("radiometry")
+    if isinstance(rad, dict):
+        out["radiometry"] = dict(rad)
+
+    # Parse sr_scale (top-level or PROCESSING.SR_SCALE) for HLS L30/S30 provenance
+    sr_raw = raw.get("sr_scale")
+    if sr_raw is None and isinstance(raw.get("PROCESSING"), dict):
+        sr_raw = raw["PROCESSING"].get("SR_SCALE")
+    if sr_raw is not None:
+        try:
+            out["sr_scale"] = float(sr_raw)
+        except (TypeError, ValueError):
+            pass
+
     out["raw_keys"] = sorted(raw.keys())
     return out
 
@@ -605,6 +621,16 @@ class GeoDataEngineAdapter(GeoDataProvider):
             nodata = float(nodata_raw) if nodata_raw is not None else None
         except (TypeError, ValueError):
             nodata = None
+        mtl_meta = (record or {}).get("mtl") or {}
+        mtl_rad = mtl_meta.get("radiometry") if isinstance(mtl_meta.get("radiometry"), dict) else {}
+        if nodata is None and (band in SAR_BANDS or Path(str(path)).stem.lower() in SAR_BANDS):
+            rad_nodata = mtl_rad.get("output_nodata")
+            if rad_nodata is not None:
+                try:
+                    nodata = float(rad_nodata)
+                except (TypeError, ValueError):
+                    pass
+
         unit = str(meta.get("unit", ""))
         if not unit:
             stem = Path(str(path)).stem.lower()
@@ -614,7 +640,11 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 else:
                     unit = "flag"
             elif band in SAR_BANDS or stem in SAR_BANDS:
-                unit = "db"
+                rad_scale = str(mtl_rad.get("scale") or "").strip().lower()
+                if "linear" in rad_scale or rad_scale == "power":
+                    unit = "gamma0_linear"
+                else:
+                    unit = "db"
             elif band in ST_BAND_NAMES or stem in ST_BAND_NAMES:
                 unit = "kelvin"
             else:
@@ -1118,7 +1148,9 @@ class GeoDataEngineAdapter(GeoDataProvider):
             or Path(str(info.path)).stem.lower() in _QA_FAMILY_BANDS
             or normalize_unit(info.unit) == "flag"
         )
-        is_sar = band in SAR_BANDS or normalize_unit(info.unit) == "db"
+        norm_unit = normalize_unit(info.unit)
+        is_sar_db = (band in SAR_BANDS or norm_unit == "db") and norm_unit != "gamma0_linear"
+        mtl_sr_scale = (rec_meta.get("mtl") or {}).get("sr_scale")
         result = apply_calibration(
             data,
             scale=scale,
@@ -1128,7 +1160,9 @@ class GeoDataEngineAdapter(GeoDataProvider):
             unit="flag" if is_qa_band else info.unit,
             band_name=band,
             calibrated_on_disk=info.calibrated_on_disk,
-            zero_is_nodata=False if (is_qa_band or is_sar) else None,
+            zero_is_nodata=False if (is_qa_band or is_sar_db) else None,
+            product=product_name,
+            mtl_sr_scale=mtl_sr_scale,
         )
         if record is not None:
             record.update(result.record)

@@ -2,17 +2,17 @@ import { useMemo, useState } from "react";
 import { ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Brush, Legend, Area } from "recharts";
 import { Panel, Label, Select, Badge, EmptyState } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
-import { FIELDS, MODELS, INDICATORS, getSeries, DATES, LAST_IDX, ANOMALY_THRESHOLD, tickInterval, type ModelId, type IndicatorId } from "../data/data";
+import { MODELS, INDICATORS, ANOMALY_THRESHOLD, tickInterval, type ModelId, type IndicatorId } from "../data/data";
 import { useLocale, useT } from "../i18n";
 
 const VAR_COLORS: Record<string, string> = { ndvi: "#16a34a", evi: "#65a30d", savi: "#059669", ndmi: "#0891b2", tvdi: "#ea580c", cwsi: "#dc2626", eta: "#0284c7", lst: "#9333ea", precip: "#64748b", temp: "#b45309" };
 
 export default function Temporal() {
-  const { selectedField, setSelectedField, model, setModel, range, setRange } = useAnalysis();
+  const { selectedField, setSelectedField, model, setModel, range, setRange, fields, dates, lastIdx, getSeries } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
   const [showModels, setShowModels] = useState<ModelId[]>([model]);
-  const [showVars, setShowVars] = useState<IndicatorId[]>(["ndvi", "tvdi", "cwsi", "eta"]);
+  const [showVars, setShowVars] = useState<IndicatorId[]>(["ndvi", "ndmi", "lst", "cwsi"]);
   const [normalize, setNormalize] = useState(false);
   const [showMissing, setShowMissing] = useState(true);
 
@@ -49,16 +49,16 @@ export default function Temporal() {
   // Year presets are derived from the loaded axis, not hard-coded offsets.
   const years = useMemo(() => {
     const out: { year: string; range: [number, number] }[] = [];
-    DATES.forEach((d, i) => {
+    dates.forEach((d, i) => {
       const y = d.slice(0, 4);
       const last = out[out.length - 1];
       if (last && last.year === y) last.range[1] = i;
       else out.push({ year: y, range: [i, i] });
     });
     return out;
-  }, []);
+  }, [dates]);
 
-  if (!FIELDS.length || !series.length) {
+  if (!fields.length || !series.length) {
     return <EmptyState title={t("ui.noData")} desc={t("ui.noDataDesc")} />;
   }
 
@@ -70,7 +70,7 @@ export default function Temporal() {
             <div>
               <Label>{t("temporal.config.field")}</Label>
               <Select value={selectedField} onChange={setSelectedField} className="w-full">
-                {FIELDS.map(f => (
+                {fields.map(f => (
                   <option key={f.id} value={f.id}>
                     {f.code} — {f.name} ({f.municipality})
                   </option>
@@ -133,10 +133,10 @@ export default function Temporal() {
         <div className="col-span-12 lg:col-span-9 space-y-4">
           <Panel
             title={t("temporal.chart.title", { field: selectedField })}
-            subtitle={t("temporal.chart.subtitle", { farm: FIELDS.find(f => f.id === selectedField)?.farm ?? "—", n: fmt.integer(filtered.length) })}
+            subtitle={t("temporal.chart.subtitle", { farm: fields.find(f => f.id === selectedField)?.farm ?? "—", n: fmt.integer(filtered.length) })}
             right={
               <Badge color="#0f766e">
-                {DATES[range[0]]?.slice(0, 7) ?? "—"} → {DATES[range[1]]?.slice(0, 7) ?? "—"}
+                {dates[range[0]]?.slice(0, 7) ?? "—"} → {dates[range[1]]?.slice(0, 7) ?? "—"}
               </Badge>
             }
           >
@@ -145,7 +145,7 @@ export default function Temporal() {
                 {/* Recharts must stay LTR even under dir="rtl" or axes mirror (spec: charts render under RTL). */}
                 <ComposedChart data={data} margin={{ top: 10, right: 50, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fontSize: 11 }} interval={tickInterval(DATES.length, 16)} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} interval={tickInterval(dates.length, 16)} />
                   <YAxis yAxisId="left" domain={[0, 1]} tick={{ fontSize: 10 }} label={{ value: t("temporal.chart.anomalyScore"), angle: -90, position: "insideLeft", fontSize: 10 }} />
                   <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10 }} hide={normalize} />
                   <Tooltip content={
@@ -187,7 +187,7 @@ export default function Temporal() {
               </ResponsiveContainer>
             </div>
             <div className="flex flex-wrap gap-2 mt-2">
-              <button onClick={() => setRange([0, LAST_IDX])} className="h-7 px-2 border border-slate-300 dark:border-slate-700 text-[11px]">
+              <button onClick={() => setRange([0, lastIdx])} className="h-7 px-2 border border-slate-300 dark:border-slate-700 text-[11px]">
                 {t("temporal.chart.fullPeriod")}
               </button>
               {years.map(y => (

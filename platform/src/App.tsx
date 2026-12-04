@@ -11,7 +11,8 @@ import Reports from "./views/Reports";
 import AnomalyDesk from "./views/AnomalyDesk";
 import { LayoutDashboard, Map as MapIcon, Activity, ScatterChart, ShieldCheck, GitCompareArrows, Globe2, FileText, Sun, Moon, Sprout, X, FlaskConical, CircleDot } from "lucide-react";
 import { cn } from "./utils/cn";
-import { MODELS, INDICATORS, DATES, FIELDS, COVERAGE, DATA_PROVENANCE } from "./data/data";
+import { MODELS, INDICATORS } from "./data/data";
+import DatasetScopeControl from "./components/DatasetScopeControl";
 import { useLocale, useT, LOCALES, type Locale } from "./i18n";
 
 const NAV = [
@@ -53,7 +54,25 @@ function LanguageSwitcher() {
 }
 
 function Shell() {
-  const { view, setView, dark, setDark, model, setModel, indicator, setIndicator, selectedField, range, showDemoBanner, setShowDemoBanner } = useAnalysis();
+  const {
+    view,
+    setView,
+    dark,
+    setDark,
+    model,
+    setModel,
+    indicator,
+    setIndicator,
+    selectedField,
+    range,
+    showDemoBanner,
+    setShowDemoBanner,
+    fields,
+    dates,
+    coverage,
+    dataProvenance,
+    datasetLabel,
+  } = useAnalysis();
   const t = useT();
   const { locale, fmt } = useLocale();
   const active = NAV.find(n => n.id === view) ?? NAV[0];
@@ -69,7 +88,9 @@ function Shell() {
     [t]
   );
 
-  const rangeLabel = `${DATES[range[0]]?.slice(0, 7) ?? "—"}→${DATES[range[1]]?.slice(0, 7) ?? "—"}`;
+  const rangeLabel = dates.length
+    ? `${dates[range[0]]?.slice(0, 7) ?? "—"}→${dates[range[1]]?.slice(0, 7) ?? "—"}`
+    : "—";
 
   return (
     <div className={cn("min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100", dark && "dark")}>
@@ -117,10 +138,9 @@ function Shell() {
             <div className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
               <FlaskConical size={11} /> {t("app.sidebarFooterRole")}
             </div>
-            <div className="mt-1">
-              {t("app.sidebarFooterData")}
-              <br />
-              {t("app.sidebarFooterYears")}
+            <div className="mt-1 space-y-0.5">
+              <div className="block">{t("app.sidebarFooterData")}</div>
+              <div className="block">{t("app.sidebarFooterYears")}</div>
             </div>
           </div>
         </aside>
@@ -143,6 +163,7 @@ function Shell() {
               <div className="flex-1" />
               {/* Shared state controls */}
               <div className="hidden lg:flex items-center gap-2 text-[11px]">
+                <DatasetScopeControl />
                 <select value={model} onChange={e => setModel(e.target.value as typeof model)} aria-label={t("map.layer.model")} className="h-7 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 text-[11px]">
                   {MODELS.map(m => (
                     <option key={m.id} value={m.id}>
@@ -160,6 +181,9 @@ function Shell() {
                 <span className="px-2 h-7 flex items-center border border-slate-200 dark:border-slate-700 text-slate-500 font-mono" dir="ltr">
                   {selectedField || "—"} · {rangeLabel}
                 </span>
+              </div>
+              <div className="lg:hidden">
+                <DatasetScopeControl />
               </div>
               <LanguageSwitcher />
               <button onClick={() => setDark(!dark)} aria-label={t("app.toggleDark")} aria-pressed={dark} className="w-8 h-8 flex items-center justify-center border border-slate-300 dark:border-slate-700">
@@ -180,7 +204,11 @@ function Shell() {
             <div className="bg-teal-50 dark:bg-teal-950/40 border-b border-teal-200 dark:border-teal-900 px-4 py-2 flex items-start gap-2 text-[11px] text-teal-900 dark:text-teal-200">
               <FlaskConical size={13} className="shrink-0 mt-0.5" />
               <span className="flex-1 leading-relaxed">
-                <b>{t("app.demoBannerTitle")}</b> {t("app.demoBannerBody")}
+                <b>{t("app.demoBannerTitle")}</b>{" "}
+                {t("app.demoBannerBody", {
+                  fields: fmt.integer(fields.length),
+                  source: datasetLabel,
+                })}
               </span>
               <button onClick={() => setShowDemoBanner(false)} aria-label={t("app.dismissBanner")} className="shrink-0">
                 <X size={13} />
@@ -203,15 +231,18 @@ function Shell() {
           <footer className="border-t border-slate-200 dark:border-slate-800 px-4 py-3 text-[10px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
             <span>{t("app.footer.title")}</span>
             <span>
-              {t("app.footer.coverage", {
-                fields: fmt.integer(FIELDS.length),
-                first: COVERAGE.yearStart,
-                last: COVERAGE.yearEnd,
-              })}
+              {dates.length
+                ? t("app.footer.coverage", {
+                    source: datasetLabel,
+                    fields: fmt.integer(fields.length),
+                    first: coverage.yearStart,
+                    last: coverage.yearEnd,
+                  })
+                : `${datasetLabel} · ${fmt.integer(fields.length)} ${locale === "fa" ? "قطعه" : "Fields"} · —`}
             </span>
             <span>{t("app.footer.models")}</span>
             <span className="font-mono" dir="ltr">
-              {DATA_PROVENANCE.source} · {locale}
+              {dataProvenance.source} · {locale}
             </span>
           </footer>
         </div>

@@ -75,6 +75,10 @@ UNIT_ALIASES: Dict[str, str] = {
     "backscatter": "db",
     "sigma0": "db",
     "gamma0": "db",
+    "gamma0_linear": "gamma0_linear",
+    "linear_power": "gamma0_linear",
+    "linear power": "gamma0_linear",
+    "power": "gamma0_linear",
     "flag": "flag",
     "flags": "flag",
     "qa": "flag",
@@ -92,7 +96,8 @@ VALID_RANGES: Dict[str, Optional[Tuple[float, float]]] = {
     "index": (-1.5, 2.5),
     "kelvin": (150.0, 400.0),
     "celsius": (-80.0, 80.0),
-    "db": (-50.0, 20.0),
+    "db": (-50.0, 25.0),
+    "gamma0_linear": (0.0, 1000.0),
     "flag": None,
     "unitless": None,
 }
@@ -174,6 +179,8 @@ def apply_calibration(
     zero_is_nodata: Optional[bool] = None,
     validate: bool = True,
     quarantine_invalid_thermal: bool = True,
+    product: Optional[str] = None,
+    mtl_sr_scale: Optional[float] = None,
 ) -> CalibrationResult:
     """Calibrate a raw band array with explicit, recorded decisions."""
     raw_arr = np.asarray(raw)
@@ -201,6 +208,8 @@ def apply_calibration(
     # 2) Scale/offset — only for unscaled DN storage; never twice.
     has_transform = (scale != 1.0) or (offset != 0.0)
     scale_applied = False
+    physical_quantity: Optional[str] = None
+    calibration_method: Optional[str] = None
     if canonical_unit == "flag" and has_transform:
         problems.append("scale_offset_ignored_for_qa_flag_band")
     elif has_transform:
@@ -212,10 +221,50 @@ def apply_calibration(
         else:
             problems.append("scale_offset_not_applied_float_source_double_scaling_guard")
 
-    # 3) Thermal quarantine: mis-scaled or uncalibrated lwir11 (< 150 K) must not pass as LST.
+    # 2b) Sentinel-1 RTC linear power gamma0 -> backscatter in dB
+    if canonical_unit == "gamma0_linear":
+        nonpos = np.isfinite(arr) & (arr <= 0.0)
+        if nonpos.any():
+            arr = np.where(nonpos, np.nan, arr)
+            problems.append(f"sar_linear_nonpositive_masked:{int(np.count_nonzero(nonpos))}")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            arr = np.where(np.isfinite(arr), 10.0 * np.log10(arr), np.nan)
+        canonical_unit = "db"
+        physical_quantity = "gamma0_db"
+        calibration_method = "mtl_radiometry_linear_to_db"
+        scale_applied = True
+
+    # 2c) Provenance-verified HLS L30 lwir11 TOA Brightness Temperature recovery:
+    # HLS L30 B10 is distributed as int16 in 0.01 degC. When an upstream downloader
+    # applies sr_scale (e.g. 0.0001) across all float32 bands, raw lies in (0, 2)
+    # and (raw / sr_scale) * 0.01 + 273.15 recovers exact Kelvin TOA BT.
+    bname = (band_name or "").strip().lower()
+    prod_norm = (product or "").strip().lower()
+    if (
+        (bname in ST_BAND_NAMES or canonical_unit == "kelvin")
+        and (not integer_source)
+        and prod_norm in ("hls", "hls_l30")
+        and mtl_sr_scale is not None
+        and (0.0 < float(mtl_sr_scale) < 0.01)
+    ):
+        finite_pre = arr[np.isfinite(arr)]
+        if finite_pre.size:
+            med_pre = float(np.median(finite_pre))
+            if 0.0 < med_pre < 2.0:
+                cand_k = (arr / float(mtl_sr_scale)) * HLS_ST_SCALE + 273.15
+                finite_cand = cand_k[np.isfinite(cand_k)]
+                if finite_cand.size:
+                    med_cand = float(np.median(finite_cand))
+                    if LWIR_MIN_VALID_KELVIN <= med_cand <= 400.0:
+                        arr = cand_k
+                        canonical_unit = "kelvin"
+                        physical_quantity = "toa_brightness_temperature"
+                        calibration_method = "hls_l30_b10_sr_scale_recovery"
+                        scale_applied = True
+
+    # 3) Thermal quarantine: mis-scaled or uncalibrated lwir11 (< 150 K) must not pass as LST/BT.
     quarantined = False
     quarantine_reason: Optional[str] = None
-    bname = (band_name or "").strip().lower()
     if quarantine_invalid_thermal and (bname in ST_BAND_NAMES or canonical_unit == "kelvin"):
         finite_t = arr[np.isfinite(arr)]
         if finite_t.size and float(np.median(finite_t)) < LWIR_MIN_VALID_KELVIN:
@@ -245,6 +294,8 @@ def apply_calibration(
     effective_offset = float(offset) if scale_applied else 0.0
     record: Dict[str, Any] = {
         "unit": canonical_unit,
+        "physical_quantity": physical_quantity,
+        "calibration_method": calibration_method,
         "source_dtype": str(source_dtype or raw_arr.dtype),
         "scale": effective_scale,
         "offset": effective_offset,

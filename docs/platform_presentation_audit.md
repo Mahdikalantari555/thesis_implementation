@@ -84,3 +84,12 @@ verified by the runtime gate (see `docs/platform_bug_audit.md`, section
   evidence), opacity floor 0, single date slider drives fields + raster with
   opacity persistence (0.7→0.7 across an RGB→NDVI switch).
 - **P3** unchanged (documented limitations).
+
+---
+
+## 2026-12-04 Update — Flexible Field Scope, M1–M5 Alignment & Empty-Series Honesty
+
+- **Legacy model list retired:** Replaced `B0`/`B1`/`STS-Net`/`Tiny-CNN-Mamba`/`Time2Agri` across all 9 views and EN/FA dictionaries with `M1–M5` (`phenology_robust_z`, `isolation_forest`, `ssl_temporal_ae`, `olmoearth_phase_if`, `hitl_calibrated_meta`), keeping uncomputed M4/M5 slots explicitly `absent`.
+- **Flexible field count (32-field GeoJSON & live bridge):** Added `DatasetScopeControl` in the topbar so all 9 views adapt dynamically to arbitrary GeoJSON boundary subsets (e.g., 32 fields) or live `cropstress_agent` archives without hardcoded 490-field or METRIC assumptions.
+- **Zero numeric fabrication on GeoJSON-only loads:** Audited `Overview.tsx` and `ModelComparison.tsx` where `mean([])` previously yielded `0.000` / `0.0%` on polygon-only datasets; guarded all empty finite arrays so UI summaries and tables render `—` (`hasZeroZeroZero=false` verified in headless Chromium EN & FA RTL).
+

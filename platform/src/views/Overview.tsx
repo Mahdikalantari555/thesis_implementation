@@ -1,13 +1,25 @@
 import { useMemo } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, LineChart, Line, CartesianGrid, Legend } from "recharts";
-import { FIELDS, MODELS, INDICATORS, getSeries, DATES, mean, quantile, ANOMALY_THRESHOLD, COVERAGE, N, DATA_PROVENANCE, FIELDS_WITH_SERIES, isLegacyPayload, tickInterval } from "../data/data";
-import { Panel, Stat, Badge, PipelineDataBadge, EmptyState, anomalyColor, fmtObs, LegacyPayloadNotice } from "../components/ui";
+import { MODELS, INDICATORS, mean, quantile, ANOMALY_THRESHOLD, tickInterval } from "../data/data";
+import { Panel, Stat, Badge, PipelineDataBadge, EmptyState, anomalyColor, fmtObs } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
 import { useLocale, useT } from "../i18n";
 import { AlertTriangle, CalendarDays, Database, Layers, MapPin } from "lucide-react";
 
 export default function Overview() {
-  const { setView, setSelectedField, model, setModel, range } = useAnalysis();
+  const {
+    setView,
+    setSelectedField,
+    model,
+    setModel,
+    range,
+    fields,
+    fieldsWithSeries,
+    dates,
+    coverage,
+    dataProvenance,
+    getSeries,
+  } = useAnalysis();
   const t = useT();
   const { fmt, locale } = useLocale();
 
@@ -16,7 +28,7 @@ export default function Overview() {
     const allScores: number[] = [];
     const perModel: Record<string, number[]> = {};
     MODELS.forEach(m => (perModel[m.id] = []));
-    FIELDS.forEach(f =>
+    fields.forEach(f =>
       getSeries(f.id).forEach(o => {
         totalObs++;
         if (o.missing) missing++;
@@ -32,8 +44,8 @@ export default function Overview() {
       })
     );
     const hist = Array.from({ length: 10 }, (_, i) => ({ bin: `${(i / 10).toFixed(1)}–${((i + 1) / 10).toFixed(1)}`, count: allScores.filter(v => v >= i / 10 && v < (i + 1) / 10).length }));
-    const monthly = DATES.map((d, i) => {
-      const vals = FIELDS.flatMap(f => {
+    const monthly = dates.map((d, i) => {
+      const vals = fields.flatMap(f => {
         const o = getSeries(f.id)[i];
         const sv = o && !o.missing ? o.scores[model] : null;
         return typeof sv === "number" && Number.isFinite(sv) ? [sv] : [];
@@ -41,7 +53,7 @@ export default function Overview() {
       return { date: d.slice(0, 7), mean: +(Number.isFinite(mean(vals)) ? mean(vals) : 0).toFixed(3), p90: +(Number.isFinite(quantile(vals, 0.9)) ? quantile(vals, 0.9) : 0).toFixed(3) };
     });
     const completeness = totalObs ? 100 * (1 - missing / totalObs) : 0;
-    const anomalies = FIELDS.flatMap(f => getSeries(f.id).map(o => ({ field: f, obs: o })))
+    const anomalies = fields.flatMap(f => getSeries(f.id).map(o => ({ field: f, obs: o })))
       .filter(x => {
         const sv = x.obs.scores[model];
         return !x.obs.missing && typeof sv === "number" && sv >= ANOMALY_THRESHOLD;
@@ -49,10 +61,8 @@ export default function Overview() {
       .sort((a, b) => (b.obs.scores[model] as number) - (a.obs.scores[model] as number))
       .slice(0, 8);
 
-    // Year columns are derived from the date axis instead of a hard-coded
-    // 2021–2024 list, so the table cannot describe years the data lacks.
-    const years = Array.from(new Set(DATES.map(d => d.slice(0, 4))));
-    const fieldYear = FIELDS.slice(0, 24).map(f => {
+    const years = Array.from(new Set(dates.map(d => d.slice(0, 4))));
+    const fieldYear = fields.slice(0, 24).map(f => {
       const s = getSeries(f.id);
       const row: Record<string, string | number> = { field: f.code };
       years.forEach(y => {
@@ -66,23 +76,34 @@ export default function Overview() {
     });
 
     return { totalObs, missing, completeness, hist, monthly, anomalies, fieldYear, perModel, years };
-  }, [model]);
+  }, [model, fields, dates, getSeries]);
 
-  const totalArea = FIELDS.reduce((s, f) => s + (f.areaHa ?? 0), 0);
+  const totalArea = fields.reduce((s, f) => s + (f.areaHa ?? 0), 0);
 
-  if (!FIELDS.length || !N) {
+  if (!fields.length) {
     return <EmptyState title={t("ui.noData")} desc={t("ui.noDataDesc")} />;
   }
 
   return (
     <div className="space-y-4">
-      {isLegacyPayload && <LegacyPayloadNotice />}
+      {!dates.length && (
+        <div className="border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-[12px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
+          <span>{t("dataset.seriesAbsentNotice", { fields: fmt.integer(fields.length) })}</span>
+          <button
+            type="button"
+            onClick={() => setView("map")}
+            className="shrink-0 px-2.5 py-1 border border-amber-700/40 bg-white/80 dark:bg-slate-900 text-[11px] font-medium hover:bg-white"
+          >
+            {t("nav.map")}
+          </button>
+        </div>
+      )}
       {/* Dataset strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-px bg-slate-200 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
-        <Stat label={t("overview.stat.fields")} value={fmt.integer(FIELDS.length)} sub={t("overview.stat.fieldsSub", { area: fmt.integer(totalArea) })} />
+        <Stat label={t("overview.stat.fields")} value={fmt.integer(fields.length)} sub={t("overview.stat.fieldsSub", { area: fmt.integer(totalArea) })} />
         <Stat label={t("overview.stat.observations")} value={fmt.integer(stats.totalObs)} sub={t("overview.stat.observationsSub")} />
-        <Stat label={t("overview.stat.coverage")} value={`${COVERAGE.yearStart}–${COVERAGE.yearEnd}`} sub={t("overview.stat.coverageSub", { n: fmt.integer(N) })} />
-        <Stat label={t("overview.stat.completeness")} value={`${fmt.number(stats.completeness, 1)}%`} sub={t("overview.stat.completenessSub", { n: fmt.integer(stats.missing) })} />
+        <Stat label={t("overview.stat.coverage")} value={dates.length ? `${coverage.yearStart}–${coverage.yearEnd}` : "—"} sub={t("overview.stat.coverageSub", { n: fmt.integer(dates.length) })} />
+        <Stat label={t("overview.stat.completeness")} value={dates.length ? `${fmt.number(stats.completeness, 1)}%` : "—"} sub={t("overview.stat.completenessSub", { n: fmt.integer(stats.missing) })} />
         <Stat label={t("overview.stat.models")} value={fmt.integer(MODELS.length)} sub={t("overview.stat.modelsSub")} />
         <Stat label={t("overview.stat.indicators")} value={fmt.integer(INDICATORS.length)} sub={t("overview.stat.indicatorsSub")} />
       </div>
@@ -146,7 +167,7 @@ export default function Overview() {
             </ResponsiveContainer>
           </div>
           <div className="text-center text-[12px] text-slate-600 dark:text-slate-400">
-            <b className="text-slate-900 dark:text-slate-100">{fmt.number(stats.completeness, 1)}%</b> {t("overview.completeness.caption")}
+            <b className="text-slate-900 dark:text-slate-100">{stats.totalObs ? `${fmt.number(stats.completeness, 1)}%` : "—"}</b> {t("overview.completeness.caption")}
           </div>
         </Panel>
 
@@ -155,7 +176,7 @@ export default function Overview() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={stats.monthly} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(DATES.length, 12)} />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(dates.length, 12)} />
                 <YAxis domain={[0, 1]} tick={{ fontSize: 10 }} />
                 <Tooltip contentStyle={{ fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -185,7 +206,7 @@ export default function Overview() {
                     key={r.field}
                     className="border-t border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
                     onClick={() => {
-                      const target = FIELDS.find(f => f.code === r.field);
+                      const target = fields.find(f => f.code === r.field);
                       if (!target) return;
                       setSelectedField(target.id);
                       setView("map");
@@ -255,7 +276,7 @@ export default function Overview() {
                     <span className="block text-[11px] text-slate-500">{t(m.descKey)}</span>
                   </span>
                   <span className="text-end text-[11px] text-slate-500">
-                    {t("overview.models.mean", { value: fmt.number(mean(vals), 3) })}
+                    {t("overview.models.mean", { value: vals.length ? fmt.number(mean(vals), 3) : "—" })}
                     <br />
                     {t("overview.models.anomalous", { value: fmt.number(anom * 100, 1) })}
                   </span>
@@ -297,11 +318,11 @@ export default function Overview() {
         </span>
         <span className="inline-flex items-center gap-1">
           <MapPin size={13} />
-          {t("overview.footer.range", { from: DATES[range[0]]?.slice(0, 7) ?? "—", to: DATES[range[1]]?.slice(0, 7) ?? "—" })}
+          {dates.length ? t("overview.footer.range", { from: dates[range[0]]?.slice(0, 7) ?? "—", to: dates[range[1]]?.slice(0, 7) ?? "—" }) : t("overview.footer.range", { from: "—", to: "—" }).replace("—–—", "—")}
         </span>
         <PipelineDataBadge />
         <Badge color="#64748b">
-          {DATA_PROVENANCE.source} · {fmt.integer(FIELDS_WITH_SERIES.length)} / {fmt.integer(FIELDS.length)} {locale === "fa" ? "قطعه با سری" : "fields with series"}
+          {dataProvenance.source} · {fmt.integer(fieldsWithSeries.length)} / {fmt.integer(fields.length)} {locale === "fa" ? "قطعه با سری" : "fields with series"}
         </Badge>
       </div>
     </div>

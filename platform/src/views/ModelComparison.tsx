@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ScatterChart, Scatter, Legend } from "recharts";
 import { Panel, Label, Badge, EmptyState } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
-import { MODELS, INDICATORS, FIELDS, getSeries, getPairs, pearson, mean, quantile, ANOMALY_THRESHOLD, DATES, tickInterval, downsampleForDisplay, type ModelId } from "../data/data";
+import { MODELS, INDICATORS, pearson, mean, quantile, ANOMALY_THRESHOLD, tickInterval, downsampleForDisplay, type ModelId } from "../data/data";
 import { useLocale, useT } from "../i18n";
 
 export default function ModelComparison() {
-  const { compareModels, setCompareModels, indicator, setIndicator, range, selectedField } = useAnalysis();
+  const { compareModels, setCompareModels, indicator, setIndicator, range, selectedField, fields, dates, getSeries, getPairs } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
   const [normalize, setNormalize] = useState<"raw" | "percentile">("raw");
@@ -18,7 +18,7 @@ export default function ModelComparison() {
     const bins = Array.from({ length: 10 }, (_, i) => ({ bin: `${(i / 10).toFixed(1)}` }) as Record<string, string | number>);
     compareModels.forEach(m => {
       // Absent scores are excluded, not folded in as a constant.
-      const vals = FIELDS.flatMap(f => getSeries(f.id).map(o => o.scores[m])).filter((v): v is number => typeof v === "number");
+      const vals = fields.flatMap(f => getSeries(f.id).map(o => o.scores[m])).filter((v): v is number => typeof v === "number");
       if (!vals.length) return;
       const sorted = [...vals].sort((a, b) => a - b);
       bins.forEach((b, i) => {
@@ -28,7 +28,7 @@ export default function ModelComparison() {
       });
     });
     return bins;
-  }, [compareModels, normalize]);
+  }, [compareModels, normalize, fields, getSeries]);
 
   // Pairwise correlations between models
   const pairMatrix = useMemo(
@@ -37,7 +37,7 @@ export default function ModelComparison() {
         const row: Record<string, string | number> = { model: t(`model.${a}.name`), color: MODELS.find(m => m.id === a)?.color ?? "#64748b" };
         compareModels.forEach(b => {
           const xs: number[] = [], ys: number[] = [];
-          FIELDS.forEach(f =>
+          fields.forEach(f =>
             getSeries(f.id).forEach(o => {
               const va = o.scores[a], vb = o.scores[b];
               if (typeof va === "number" && typeof vb === "number") {
@@ -50,23 +50,23 @@ export default function ModelComparison() {
         });
         return row;
       }),
-    [compareModels, t]
+    [compareModels, t, fields, getSeries]
   );
 
   // Correlation with indicator per model
   const indCorr = useMemo(
     () =>
       compareModels.map(m => {
-        const p = getPairs(m, indicator, FIELDS.map(f => f.id), range);
+        const p = getPairs(m, indicator, fields.map(f => f.id), range);
         return {
           model: t(`model.${m}.name`),
           color: MODELS.find(x => x.id === m)?.color ?? "#64748b",
           r: +pearson(p.xs, p.ys).toFixed(3),
-          mean: +mean(p.xs).toFixed(3),
+          mean: p.xs.length ? +mean(p.xs).toFixed(3) : NaN,
           anomRate: p.xs.length ? +(p.xs.filter(v => v >= ANOMALY_THRESHOLD).length / p.xs.length).toFixed(3) : NaN,
         };
       }),
-    [compareModels, indicator, range, t]
+    [compareModels, indicator, range, t, fields, getPairs]
   );
 
   // Event agreement (Jaccard)
@@ -76,7 +76,7 @@ export default function ModelComparison() {
         const row: Record<string, string | number> = { model: MODELS.find(m => m.id === a)?.short ?? a };
         compareModels.forEach(b => {
           let inter = 0, union = 0;
-          FIELDS.forEach(f =>
+          fields.forEach(f =>
             getSeries(f.id).forEach(o => {
               const va = o.scores[a], vb = o.scores[b];
               // A pair member with no score cannot join the event sets.
@@ -90,7 +90,7 @@ export default function ModelComparison() {
         });
         return row;
       }),
-    [compareModels]
+    [compareModels, fields, getSeries]
   );
 
   // Temporal sync for selected field
@@ -104,14 +104,14 @@ export default function ModelComparison() {
         });
         return row;
       }),
-    [compareModels, selectedField]
+    [compareModels, selectedField, getSeries]
   );
 
   // Boxplot-like summary per model
   const box = useMemo(
     () =>
       compareModels.map(m => {
-        const vals = FIELDS.flatMap(f => getSeries(f.id).map(o => o.scores[m])).filter((v): v is number => typeof v === "number").sort((a, b) => a - b);
+        const vals = fields.flatMap(f => getSeries(f.id).map(o => o.scores[m])).filter((v): v is number => typeof v === "number").sort((a, b) => a - b);
         if (!vals.length) return { model: t(`model.${m}.name`), color: "#64748b", min: NaN, p25: NaN, median: NaN, p75: NaN, max: NaN };
         return {
           model: t(`model.${m}.name`),
@@ -123,14 +123,14 @@ export default function ModelComparison() {
           max: +vals[vals.length - 1].toFixed(2),
         };
       }),
-    [compareModels, t]
+    [compareModels, t, fields, getSeries]
   );
 
   // Pairwise scatter first two models
   const pairScatter = useMemo(() => {
     if (compareModels.length < 2) return { points: [] as { x: number; y: number }[], total: 0 };
     const [a, b] = compareModels;
-    const all = FIELDS.flatMap(f =>
+    const all = fields.flatMap(f =>
       getSeries(f.id)
         .map(o => ({ va: o.scores[a], vb: o.scores[b] }))
         .filter((p): p is { va: number; vb: number } => typeof p.va === "number" && typeof p.vb === "number")
@@ -138,29 +138,28 @@ export default function ModelComparison() {
     );
     // Statistics above use every pair; the SVG layer shows a stride sample.
     return downsampleForDisplay(all, 5000);
-  }, [compareModels]);
+  }, [compareModels, fields, getSeries]);
 
-  // Field-level means, memoized once per model selection (the inline version
-  // recomputed 490 series on every render).
+  // Field-level means, memoized once per model selection
   const fieldLevel = useMemo(
     () =>
-      FIELDS.map(f => {
-        const means = compareModels.map(m =>
-          mean(
-            getSeries(f.id)
-              .map(o => o.scores[m])
-              .filter((v): v is number => typeof v === "number")
-          )
-        );
-        const spread = means.length ? Math.max(...means) - Math.min(...means) : 0;
+      fields.map(f => {
+        const means = compareModels.map(m => {
+          const vals = getSeries(f.id)
+            .map(o => o.scores[m])
+            .filter((v): v is number => typeof v === "number");
+          return vals.length ? mean(vals) : NaN;
+        });
+        const finite = means.filter(Number.isFinite);
+        const spread = finite.length >= 2 ? Math.max(...finite) - Math.min(...finite) : NaN;
         return { f, means, spread };
       })
-        .sort((a, b) => b.spread - a.spread)
+        .sort((a, b) => (Number.isFinite(b.spread) ? b.spread : -1) - (Number.isFinite(a.spread) ? a.spread : -1))
         .slice(0, 20),
-    [compareModels]
+    [compareModels, fields, getSeries]
   );
 
-  if (!FIELDS.length) {
+  if (!fields.length) {
     return <EmptyState title={t("ui.noData")} desc={t("ui.noDataDesc")} />;
   }
 
@@ -205,7 +204,7 @@ export default function ModelComparison() {
           </select>
         </div>
         <div className="text-[11px] text-slate-500 self-end pb-1">
-          {t("comparison.controls.fieldTemporal", { field: selectedField || "—", from: DATES[range[0]]?.slice(0, 7) ?? "—", to: DATES[range[1]]?.slice(0, 7) ?? "—" })}
+          {t("comparison.controls.fieldTemporal", { field: selectedField || "—", from: dates[range[0]]?.slice(0, 7) ?? "—", to: dates[range[1]]?.slice(0, 7) ?? "—" })}
         </div>
       </div>
 
@@ -377,7 +376,7 @@ export default function ModelComparison() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={temporal} margin={{ top: 5, right: 15, left: -15, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(DATES.length, 10)} />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(dates.length, 10)} />
                 <YAxis domain={[0, 1]} tick={{ fontSize: 10 }} />
                 <Tooltip contentStyle={{ fontSize: 11 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -436,12 +435,84 @@ export default function ModelComparison() {
                       </td>
                     ))}
                     <td className="px-2 py-1.5 text-end">
-                      <Badge color={spread > 0.15 ? "#be123c" : "#64748b"}>{fmt.number(spread, 3)}</Badge>
+                      <Badge color={Number.isFinite(spread) && spread > 0.15 ? "#be123c" : "#64748b"}>{fmt.number(spread, 3)}</Badge>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </Panel>
+
+        <Panel
+          title={t("comparison.benchmark.title")}
+          subtitle={t("comparison.benchmark.subtitle")}
+          className="col-span-12"
+          pad={false}
+        >
+          <div className="overflow-auto">
+            <table className="w-full text-[11px]">
+              <thead className="bg-slate-50 dark:bg-slate-800">
+                <tr>
+                  <th className="text-start px-3 py-2 font-medium">{t("comparison.box.model")}</th>
+                  <th className="text-start px-3 py-2 font-medium">{t("comparison.benchmark.family")}</th>
+                  <th className="text-start px-3 py-2 font-medium">{t("comparison.benchmark.phaseAware")}</th>
+                  <th className="text-start px-3 py-2 font-medium">{t("comparison.benchmark.inputs")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  {
+                    name: "M1 · Phenology-Aware Robust Z",
+                    color: "#0f766e",
+                    family: "Statistical (median + 1.4826×MAD, zero SSL)",
+                    phase: "Causal PELT stage τ ∈ [0, 1]",
+                    inputs: "NDVI, NDMI, NDRE, TOA BT (lwir11 K), S1 VH/VV (dB)",
+                  },
+                  {
+                    name: "M2 · Phase-Normalized Isolation Forest",
+                    color: "#2563eb",
+                    family: "Classical unsupervised",
+                    phase: "Causal PELT stage τ + phase-normalized residuals",
+                    inputs: "Multi-sensor optical + thermal + SAR feature vector",
+                  },
+                  {
+                    name: "M3 · Lightweight SSL Masked Temporal AE",
+                    color: "#7c3aed",
+                    family: "Self-supervised (trained from zero on normal windows)",
+                    phase: "Temporal reconstruction conditioned on stage τ",
+                    inputs: "Windowed multi-sensor trajectory residuals (CPU)",
+                  },
+                  {
+                    name: "M4 · OlmoEarth v1.2 Nano Phase + IF",
+                    color: "#d97706",
+                    family: "Foundation embedding + IF (absent if weights unmounted)",
+                    phase: "Stage-conditioned post-hoc IF over frozen embeddings",
+                    inputs: "Resampled 30 m S30/L30/S1 multimodal cube",
+                  },
+                  {
+                    name: "M5 · HITL Calibrated Meta-Combiner",
+                    color: "#be123c",
+                    family: "Disjoint-field logistic meta-calibration over M1–M4",
+                    phase: "Youden thresholds + regularized meta-weights on cal_fields",
+                    inputs: "M1–M4 anomaly scores + expert pixel labels (eval disjoint)",
+                  },
+                ].map(row => (
+                  <tr key={row.name} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="px-3 py-2 font-medium">
+                      <span className="inline-block w-2 h-2 me-1.5" style={{ background: row.color }} />
+                      {row.name}
+                    </td>
+                    <td className="px-3 py-2">{row.family}</td>
+                    <td className="px-3 py-2">{row.phase}</td>
+                    <td className="px-3 py-2 font-mono text-[10px]">{row.inputs}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-3 py-2.5 text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800">
+            {t("comparison.benchmark.liveHint")}
           </div>
         </Panel>
       </div>

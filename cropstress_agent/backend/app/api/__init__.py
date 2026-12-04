@@ -162,6 +162,40 @@ class AnnotationReview(BaseModel):
     comment: Optional[str] = None
 
 
+class PixelPoint(BaseModel):
+    pixel_row: Optional[int] = None
+    pixel_col: Optional[int] = None
+    lon: Optional[float] = None
+    lat: Optional[float] = None
+    field_id: Optional[str] = None
+
+
+class AnnotationBatchCreate(BaseModel):
+    """Multi-pixel ROI/patch labeling payload creating pixel-level annotations."""
+
+    pixels: List[PixelPoint] = Field(..., min_length=1, max_length=256)
+    label: str = Field(..., min_length=1, max_length=100)
+    annotator: str = Field(..., min_length=1, max_length=200)
+    date_start: Optional[str] = None
+    date_end: Optional[str] = None
+    cause: Optional[str] = None
+    observed_status: Optional[str] = None
+    agronomic_interpretation: Optional[str] = None
+    evidence_source: Optional[str] = None
+    blind_review: bool = False
+    confidence: Optional[float] = None
+    notes: Optional[str] = None
+    status: str = "submitted"
+
+
+class BenchmarkCalibrateRequest(BaseModel):
+    qa_mode: Optional[str] = None
+    crop_type: str = Field("sugarcane", pattern="^(sugarcane|wheat|rice)$")
+    cal_fraction: float = Field(0.4, gt=0.1, lt=0.9)
+    cal_fields: Optional[List[str]] = None
+    max_dates: Optional[int] = None
+
+
 class SettingsUpdate(BaseModel):
     values: Dict[str, Any] = Field(default_factory=dict)
 
@@ -1596,6 +1630,143 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             raise HTTPException(400, str(exc)) from exc
         return _json_clean(ann)
 
+    @app.post("/api/annotations/batch", status_code=201)
+    def annotation_create_batch(request: Request, body: AnnotationBatchCreate) -> Dict[str, Any]:
+        from ..annotations.store import AnnotationValidationError
+
+        _require_auth(request)
+        store = annotations()
+        created: List[Dict[str, Any]] = []
+        seen_rc = set()
+        for pt in body.pixels:
+            single = AnnotationCreate(
+                entity_type="pixel",
+                label=body.label,
+                annotator=body.annotator,
+                field_id=pt.field_id,
+                pixel_row=pt.pixel_row,
+                pixel_col=pt.pixel_col,
+                lon=pt.lon,
+                lat=pt.lat,
+                date_start=body.date_start,
+                date_end=body.date_end,
+                cause=body.cause,
+                observed_status=body.observed_status,
+                agronomic_interpretation=body.agronomic_interpretation,
+                evidence_source=body.evidence_source,
+                blind_review=body.blind_review,
+                confidence=body.confidence,
+                notes=body.notes,
+                status=body.status,
+            )
+            single = _resolve_pixel_geometry(single)
+            rc_key = (single.pixel_row, single.pixel_col)
+            if rc_key in seen_rc:
+                continue
+            seen_rc.add(rc_key)
+            try:
+                ann = store.create(
+                    entity_type="pixel",
+                    label=single.label,
+                    annotator=single.annotator,
+                    field_id=single.field_id,
+                    pixel_row=single.pixel_row,
+                    pixel_col=single.pixel_col,
+                    lon=single.lon,
+                    lat=single.lat,
+                    date_start=single.date_start,
+                    date_end=single.date_end,
+                    cause=single.cause,
+                    observed_status=single.observed_status,
+                    agronomic_interpretation=single.agronomic_interpretation,
+                    evidence_source=single.evidence_source,
+                    blind_review=single.blind_review,
+                    confidence=single.confidence,
+                    notes=single.notes,
+                    status=single.status,
+                    dataset_version=_dataset_version(),
+                    feature_version=_feature_version(),
+                )
+                created.append(ann)
+            except AnnotationValidationError as exc:
+                raise HTTPException(400, str(exc)) from exc
+        return _json_clean({"created": created, "count": len(created)})
+
+    @app.get("/api/annotations/sampling-queue")
+    def annotations_sampling_queue(
+        n: int = Query(24, ge=4, le=200),
+        blind: bool = True,
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+    ) -> Dict[str, Any]:
+        if not _is_configured():
+            return {"configured": False, "candidates": [], "count": 0}
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type)
+        recs = res.get("pixel_records") or []
+        if not recs:
+            return {"configured": True, "candidates": [], "count": 0}
+
+        # Stratified sampling across 4 unbiased buckets (quarter each):
+        # 1) high_anomaly (>=0.85), 2) disagreement (max_m - min_m high),
+        # 3) moderate (0.45..0.75), 4) low_score_control (<0.35)
+        with_spread = []
+        for r in recs:
+            vals = [v for v in (r.get("scores") or {}).values() if v is not None]
+            spread = (max(vals) - min(vals)) if len(vals) >= 2 else 0.0
+            with_spread.append((r, spread))
+
+        high = [r for r, _ in with_spread if (r["ensemble_score"] or 0.0) >= 0.85]
+        dis = [r for r, sp in sorted(with_spread, key=lambda t: t[1], reverse=True) if sp >= 0.35]
+        mod = [r for r, _ in with_spread if 0.45 <= (r["ensemble_score"] or 0.0) <= 0.75]
+        low = [r for r, _ in with_spread if (r["ensemble_score"] or 0.0) < 0.35]
+
+        per_bucket = max(1, n // 4)
+        selected: List[Dict[str, Any]] = []
+        seen = set()
+        for stratum, pool in (
+            ("high_anomaly", high),
+            ("model_disagreement", dis),
+            ("moderate_candidate", mod),
+            ("low_score_control", low),
+        ):
+            if not pool:
+                continue
+            step = max(1, len(pool) // per_bucket)
+            taken = 0
+            for idx in range(0, len(pool), step):
+                if taken >= per_bucket:
+                    break
+                r = pool[idx]
+                k = (r["date"], r["row"], r["col"])
+                if k in seen:
+                    continue
+                seen.add(k)
+                item = {
+                    "date": r["date"],
+                    "acquisition_date": r["acquisition_date"],
+                    "sensor": r["sensor"],
+                    "field_id": r["field_id"],
+                    "row": r["row"],
+                    "col": r["col"],
+                    "lon": r["lon"],
+                    "lat": r["lat"],
+                    "tau": r["tau"],
+                    "stratum": stratum,
+                }
+                if not blind:
+                    item["scores"] = r["scores"]
+                    item["ensemble_score"] = r["ensemble_score"]
+                selected.append(item)
+                taken += 1
+
+        return _json_clean({
+            "configured": True,
+            "blind": blind,
+            "qa_mode": res["qa_mode"],
+            "candidates": selected[:n],
+            "count": min(len(selected), n),
+        })
+
     @app.get("/api/annotations/export/csv")
     def annotations_export_csv(
         field_id: Optional[str] = None, label: Optional[str] = None,
@@ -2267,6 +2438,265 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         return _json_clean(res)
 
     # ------------------------------------------------------------ #
+    # Multi-method phenology-aware benchmark & persistent farms
+    # ------------------------------------------------------------ #
+    _BENCHMARK_CACHE: Dict[Tuple[str, str, Optional[int]], Dict[str, Any]] = {}
+    _CALIBRATION_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+    def _get_benchmark_run(
+        *,
+        qa_mode: Optional[str] = None,
+        crop_type: str = "sugarcane",
+        max_dates: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        from ..detection.benchmark import MultiMethodBenchmarkRunner
+
+        eff_qa = (qa_mode or services.settings.qa_filter_mode or "flags_only").strip().lower()
+        ck = (eff_qa, crop_type, max_dates)
+        if ck in _BENCHMARK_CACHE:
+            return _BENCHMARK_CACHE[ck]
+        runner = MultiMethodBenchmarkRunner(
+            provider(),
+            qa_filter_mode=eff_qa,
+            crop_type=crop_type,
+        )
+        res = runner.run_archive(max_dates=max_dates)
+        if len(_BENCHMARK_CACHE) > 6:
+            _BENCHMARK_CACHE.clear()
+        _BENCHMARK_CACHE[ck] = res
+        return res
+
+    @app.get("/api/benchmark/methods")
+    def benchmark_methods_info() -> Dict[str, Any]:
+        from ..detection.benchmark import BENCHMARK_METHODS
+
+        return {
+            "methods": [
+                {
+                    "id": "phenology_robust_z",
+                    "name": "Phenology-Aware Robust Z (M1)",
+                    "family": "statistical",
+                    "description": "Causal stage tau-aligned median + 1.4826*MAD multi-sensor residual (zero SSL).",
+                },
+                {
+                    "id": "isolation_forest",
+                    "name": "Phase-Normalized Isolation Forest (M2)",
+                    "family": "classical_unsupervised",
+                    "description": "Unsupervised IsolationForest over tau-normalized optical, thermal TOA BT & SAR dB.",
+                },
+                {
+                    "id": "ssl_temporal_ae",
+                    "name": "Lightweight SSL Masked Temporal AE (M3)",
+                    "family": "self_supervised",
+                    "description": "Masked temporal autoencoder trained from zero strictly on unflagged training windows.",
+                },
+                {
+                    "id": "olmoearth_phase_if",
+                    "name": "OlmoEarth v1.2 Nano Phase + IF (M4)",
+                    "family": "foundation_adapted",
+                    "description": "Frozen OlmoEarth stage-conditioned representation + IF (absent when weights unmounted).",
+                },
+            ],
+            "method_ids": list(BENCHMARK_METHODS),
+        }
+
+    @app.get("/api/benchmark/pixel-anomalies")
+    def benchmark_pixel_anomalies(
+        date: Optional[str] = None,
+        field_id: Optional[str] = None,
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+        max_dates: Optional[int] = Query(None, ge=3, le=1000),
+        limit: int = Query(500, ge=1, le=20000),
+    ) -> Dict[str, Any]:
+        if not _is_configured():
+            return {"configured": False, "records": [], "count": 0}
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type, max_dates=max_dates)
+        rows = res.get("pixel_records") or []
+        if date:
+            rows = [r for r in rows if r["date"] == date or r["acquisition_date"] == date]
+        if field_id:
+            rows = [r for r in rows if r["field_id"] == field_id]
+        return _json_clean({
+            "configured": True,
+            "qa_mode": res["qa_mode"],
+            "crop_type": res["crop_type"],
+            "methods": res["methods"],
+            "grid_meta": res["grid_meta"],
+            "total_matched": len(rows),
+            "records": rows[:limit],
+        })
+
+    @app.get("/api/benchmark/persistent-farms")
+    def benchmark_persistent_farms(
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+        max_dates: Optional[int] = Query(None, ge=3, le=1000),
+    ) -> Dict[str, Any]:
+        if not _is_configured():
+            return {"configured": False, "farms": [], "count": 0}
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type, max_dates=max_dates)
+        farms = res.get("persistent_farms") or []
+        return _json_clean({
+            "configured": True,
+            "qa_mode": res["qa_mode"],
+            "crop_type": res["crop_type"],
+            "n_dates": res["n_dates"],
+            "methods": res["methods"],
+            "farms": farms,
+            "count": len(farms),
+        })
+
+    @app.get("/api/fields/{field_id}/persistent-anomalies")
+    def field_persistent_anomalies_route(
+        field_id: str,
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+    ) -> Dict[str, Any]:
+        if not _is_configured():
+            raise HTTPException(400, "No archive configured.")
+        try:
+            provider().get_field(field_id)
+        except (KeyError, _ProviderError) as exc:
+            raise HTTPException(404, f"unknown field_id: {exc}") from exc
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type)
+        summary = next((f for f in res["persistent_farms"] if f["field_id"] == field_id), None)
+        px_rows = [r for r in res["pixel_records"] if r["field_id"] == field_id]
+        by_date: Dict[str, List[Dict[str, Any]]] = {}
+        for r in px_rows:
+            by_date.setdefault(r["date"], []).append(r)
+        date_timeline = []
+        for dt, drows in sorted(by_date.items()):
+            ens_vals = [d["ensemble_score"] for d in drows if d["ensemble_score"] is not None]
+            taus = [d["tau"] for d in drows if d["tau"] is not None]
+            m_means = {}
+            for m in ("phenology_robust_z", "isolation_forest", "ssl_temporal_ae", "olmoearth_phase_if"):
+                mv = [d["scores"].get(m) for d in drows if d["scores"].get(m) is not None]
+                m_means[m] = round(float(sum(mv) / len(mv)), 4) if mv else None
+            date_timeline.append({
+                "date": dt,
+                "acquisition_date": drows[0]["acquisition_date"],
+                "sensor": drows[0]["sensor"],
+                "tau": round(float(sum(taus) / len(taus)), 4) if taus else None,
+                "ensemble_mean": round(float(sum(ens_vals) / len(ens_vals)), 4) if ens_vals else None,
+                "flagged_pixel_fraction": round(
+                    sum(1 for d in drows if d["flagged"]) / max(1, len(drows)), 4
+                ),
+                "method_means": m_means,
+                "n_pixels": len(drows),
+            })
+        return _json_clean({
+            "field_id": field_id,
+            "qa_mode": res["qa_mode"],
+            "crop_type": crop_type,
+            "summary": summary,
+            "timeline": date_timeline,
+        })
+
+    @app.post("/api/benchmark/calibrate")
+    def benchmark_calibrate_route(request: Request, body: BenchmarkCalibrateRequest) -> Dict[str, Any]:
+        from ..detection.benchmark import calibrate_from_pixel_labels
+
+        _require_auth(request)
+        if not _is_configured():
+            raise HTTPException(400, "No archive configured.")
+        res = _get_benchmark_run(
+            qa_mode=body.qa_mode, crop_type=body.crop_type, max_dates=body.max_dates
+        )
+        anns = annotations().query(entity_type="pixel", limit=10000)
+        cal = calibrate_from_pixel_labels(
+            anns,
+            res["pixel_records"],
+            cal_fraction=body.cal_fraction,
+            explicit_cal_fields=body.cal_fields,
+        )
+        _CALIBRATION_CACHE[(res["qa_mode"], body.crop_type)] = cal
+        return _json_clean(cal)
+
+    @app.get("/api/benchmark/evaluate")
+    def benchmark_evaluate_route(
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+        cal_fraction: float = Query(0.4, gt=0.1, lt=0.9),
+        blind_only: bool = False,
+        max_dates: Optional[int] = Query(None, ge=3, le=1000),
+    ) -> Dict[str, Any]:
+        from ..detection.benchmark import calibrate_from_pixel_labels, evaluate_on_held_out_labels
+
+        if not _is_configured():
+            return {"configured": False, "status": "unconfigured"}
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type, max_dates=max_dates)
+        anns = annotations().query(entity_type="pixel", limit=10000)
+        ck = (res["qa_mode"], crop_type)
+        cal = _CALIBRATION_CACHE.get(ck)
+        if cal is None:
+            cal = calibrate_from_pixel_labels(anns, res["pixel_records"], cal_fraction=cal_fraction)
+        ev = evaluate_on_held_out_labels(
+            anns,
+            res["pixel_records"],
+            calibration=cal,
+            cal_fraction=cal_fraction,
+            blind_only=blind_only,
+        )
+        ev["calibration"] = cal
+        ev["methods_provenance"] = res["methods"]
+        return _json_clean(ev)
+
+    @app.get("/api/export/pixel-anomalies")
+    def export_pixel_anomalies_csv(
+        field_id: Optional[str] = None,
+        qa_mode: Optional[str] = None,
+        crop_type: str = Query("sugarcane", pattern="^(sugarcane|wheat|rice)$"),
+    ):
+        import csv
+        import io as _io
+
+        if not _is_configured():
+            raise HTTPException(400, "No archive configured.")
+        res = _get_benchmark_run(qa_mode=qa_mode, crop_type=crop_type)
+        rows = res["pixel_records"]
+        if field_id:
+            rows = [r for r in rows if r["field_id"] == field_id]
+        buf = _io.StringIO()
+        cols = [
+            "date", "acquisition_date", "sensor", "field_id", "row", "col",
+            "lon", "lat", "tau", "cycle_id", "qa_valid", "qa_mode",
+            "phenology_robust_z", "isolation_forest", "ssl_temporal_ae",
+            "olmoearth_phase_if", "ensemble_score", "persistent_pixel_score", "flagged",
+        ]
+        w = csv.DictWriter(buf, fieldnames=cols)
+        w.writeheader()
+        for r in rows:
+            sc = r["scores"]
+            w.writerow({
+                "date": r["date"],
+                "acquisition_date": r["acquisition_date"],
+                "sensor": r["sensor"],
+                "field_id": r["field_id"],
+                "row": r["row"],
+                "col": r["col"],
+                "lon": r["lon"],
+                "lat": r["lat"],
+                "tau": r["tau"],
+                "cycle_id": r["cycle_id"],
+                "qa_valid": r["qa_valid"],
+                "qa_mode": r["qa_mode"],
+                "phenology_robust_z": sc.get("phenology_robust_z"),
+                "isolation_forest": sc.get("isolation_forest"),
+                "ssl_temporal_ae": sc.get("ssl_temporal_ae"),
+                "olmoearth_phase_if": sc.get("olmoearth_phase_if"),
+                "ensemble_score": r["ensemble_score"],
+                "persistent_pixel_score": r["persistent_pixel_score"],
+                "flagged": r["flagged"],
+            })
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="pixel_anomalies_{stamp}.csv"'},
+        )
+
+    # ------------------------------------------------------------ #
     # Data sources (provenance overview for the UI)
     # ------------------------------------------------------------ #
 
@@ -2465,6 +2895,8 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                     _TILE_CACHE.clear()
                 with _SCENE_LAYER_LOCK:
                     _SCENE_LAYER_CACHE.clear()
+                _BENCHMARK_CACHE.clear()
+                _CALIBRATION_CACHE.clear()
         redacted_applied = {
             k: ("***" if k in ("llm_api_key", "vision_api_key", "api_token") else v)
             for k, v in applied.items()

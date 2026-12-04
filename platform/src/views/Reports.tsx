@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Panel, Badge, EmptyState, PipelineDataBadge } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
-import { DATES, getSeries, getPairs, pearson, spearman, downloadCSV, modelById, indicatorById } from "../data/data";
+import { pearson, spearman, downloadCSV, modelById, indicatorById } from "../data/data";
 import { useLocale, useT } from "../i18n";
 import { Download, Trash2, FileText, Plus, Image as ImageIcon } from "lucide-react";
 
 export default function Reports() {
-  const { experiments, addExperiment, removeExperiment, model, indicator, selectedFields, range, selectedField, setView } = useAnalysis();
+  const { experiments, addExperiment, removeExperiment, model, indicator, selectedFields, range, selectedField, setView, dates, getSeries, getPairs } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
   const [name, setName] = useState("");
@@ -51,7 +51,7 @@ export default function Reports() {
   const exportExperiments = () => {
     downloadCSV("experiments.csv", [
       ["id", "name", "created", "model", "indicator", "fields", "range", "stats", "note"],
-      ...experiments.map(e => [e.id, e.name, e.created, e.model, e.indicator, e.fields.join(";"), `${DATES[e.range[0]]?.slice(0, 7) ?? "—"}→${DATES[e.range[1]]?.slice(0, 7) ?? "—"}`, e.stats, e.note]),
+      ...experiments.map(e => [e.id, e.name, e.created, e.model, e.indicator, e.fields.join(";"), `${dates[e.range[0]]?.slice(0, 7) ?? "—"}→${dates[e.range[1]]?.slice(0, 7) ?? "—"}`, e.stats, e.note]),
     ]);
   };
 
@@ -76,7 +76,7 @@ export default function Reports() {
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">{t("reports.create.range")}</span>
                 <span>
-                  {DATES[range[0]]?.slice(0, 7) ?? "—"} → {DATES[range[1]]?.slice(0, 7) ?? "—"}
+                  {dates[range[0]]?.slice(0, 7) ?? "—"} → {dates[range[1]]?.slice(0, 7) ?? "—"}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
@@ -162,7 +162,7 @@ export default function Reports() {
                     </td>
                     <td className="px-2 py-2.5"><bdi>{fmt.integer(e.fields.length)}</bdi></td>
                     <td className="px-2 py-2.5">
-                      {DATES[e.range[0]]?.slice(0, 7) ?? "—"}→{DATES[e.range[1]]?.slice(0, 7) ?? "—"}
+                      {dates[e.range[0]]?.slice(0, 7) ?? "—"}→{dates[e.range[1]]?.slice(0, 7) ?? "—"}
                     </td>
                     <td className="px-2 py-2.5 font-mono text-[11px]">{e.stats}</td>
                     <td className="px-2 py-2.5 text-slate-500 max-w-48 truncate">{e.note}</td>

@@ -291,5 +291,20 @@ observation's channels in registry order (e.g. L08-13):
    (`docs/findings/23_patch_level_poc.md`; MDM80 = S1 vs >S6 for every
    field-level arm on the identical protocol). Wiring one of them into the
    exporter/platform as a new contract slot is a separate openspec change;
-   until then this document describes the platform as deployed (field-level
-   arms only).
+   controls the exported platform views (`platform/src/data/channels.ts`, `platform/src/data/data.ts`), while historical v4/v5 METRIC exports remain documented in §§1–6 above.
+
+---
+
+## 8. Addendum — MPC M1–M5 Benchmark & Flexible Field Registry (2026-12-04)
+
+Under `openspec/changes/multi-method-anomaly-benchmark-and-desk` and `docs/decisions/2026-12-04_mpc_workflow_and_platform_modernization.md`:
+
+- **Retired legacy `platform/` detector roster:** `b0_calendar`, `b1_dsh`, `b1_cusum`, `masked_transformer`, `gru_ae`, `sts_net`, `tiny_cnn_mamba`, and `time2agri` are removed from active selectors, charts, and i18n dictionaries (`platform/src/data/channels.ts`, `platform/src/data/data.ts`).
+- **Active 5-slot benchmark catalog (`ModelId`):**
+  1. `phenology_robust_z` (**M1**) — Causal stage-aligned (`tau`) `median + 1.4826 × MAD` robust z-score (`cropstress_agent/backend/app/detection/benchmark.py`).
+  2. `isolation_forest` (**M2**) — Unsupervised Isolation Forest over phase-normalized multi-sensor optical/SWIR/thermal/SAR residuals + spatial field contrast.
+  3. `ssl_temporal_ae` (**M3**) — Lightweight from-zero masked temporal autoencoder trained on normal/unflagged windows.
+  4. `olmoearth_phase_if` (**M4**) — Frozen `OlmoEarth v1.2 Nano` representation + Isolation Forest conditioned by `tau` (resolves explicitly to `absent` when embeddings are unmounted).
+  5. `hitl_calibrated_meta` (**M5**) — Disjoint-field (`cal_fields != eval_fields`) L2 logistic meta-combiner calibrated on pixel annotations (`calibrate_from_pixel_labels`).
+- **Flexible dataset & boundary loading (`platform/src/utils/datasetLoader.ts`, `AnalysisContext.tsx`):** `platform/` no longer assumes a fixed 490-field METRIC export. Users can switch dynamically in the topbar (`DatasetScopeControl.tsx`) between bundled fallback polygons, any client-side GeoJSON polygon subset (e.g., 32 fields from `Farms_subset.geojson`), or a live `cropstress_agent` server (`/api/fields`, `/api/scenes`, `/api/fields/{id}/persistent-anomalies`). When series or M1–M5 runs are not yet loaded or synced, all statistics and charts render `"—"` / `absent` without numeric substitution.
+

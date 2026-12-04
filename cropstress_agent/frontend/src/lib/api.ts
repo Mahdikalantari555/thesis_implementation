@@ -97,12 +97,38 @@ export const api = {
     req<any>(`/api/annotations/${id}?revisions=${revisions}`),
   createAnnotation: (payload: Record<string, any>) =>
     req<any>('/api/annotations', { method: 'POST', body: JSON.stringify(payload) }),
+  createAnnotationBatch: (payload: Record<string, any>) =>
+    req<{ created: any[]; count: number }>('/api/annotations/batch', { method: 'POST', body: JSON.stringify(payload) }),
+  samplingQueue: (params: {
+    n?: number; blind?: boolean; qa_mode?: string; crop_type?: string;
+  } = {}) => req<any>(`/api/annotations/sampling-queue?${qs(params)}`),
   reviseAnnotation: (id: string, payload: Record<string, any>) =>
     req<any>(`/api/annotations/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   reviewAnnotation: (id: string, payload: Record<string, any>) =>
     req<any>(`/api/annotations/${id}/review`, { method: 'POST', body: JSON.stringify(payload) }),
   annotationsCsvUrl: (params: Record<string, any> = {}) => `/api/annotations/export/csv?${qs(params)}`,
   annotationsGeoJsonUrl: (params: Record<string, any> = {}) => `/api/annotations/export/geojson?${qs(params)}`,
+
+  // --- multi-method benchmark & persistent anomalies ---
+  benchmarkMethods: () => req<any>('/api/benchmark/methods'),
+  benchmarkPixelAnomalies: (params: {
+    date?: string; field_id?: string; qa_mode?: string; crop_type?: string; max_dates?: number; limit?: number;
+  } = {}) => req<any>(`/api/benchmark/pixel-anomalies?${qs(params)}`),
+  benchmarkPersistentFarms: (params: {
+    qa_mode?: string; crop_type?: string; max_dates?: number;
+  } = {}) => req<any>(`/api/benchmark/persistent-farms?${qs(params)}`),
+  fieldPersistentAnomalies: (fieldId: string, params: {
+    qa_mode?: string; crop_type?: string;
+  } = {}) => req<any>(`/api/fields/${encodeURIComponent(fieldId)}/persistent-anomalies?${qs(params)}`),
+  benchmarkCalibrate: (payload: {
+    qa_mode?: string; crop_type?: string; cal_fraction?: number; cal_fields?: string[]; max_dates?: number;
+  } = {}) => req<any>('/api/benchmark/calibrate', { method: 'POST', body: JSON.stringify(payload) }),
+  benchmarkEvaluate: (params: {
+    qa_mode?: string; crop_type?: string; cal_fraction?: number; blind_only?: boolean; max_dates?: number;
+  } = {}) => req<any>(`/api/benchmark/evaluate?${qs(params)}`),
+  exportPixelAnomaliesUrl: (params: {
+    field_id?: string; qa_mode?: string; crop_type?: string;
+  } = {}) => `/api/export/pixel-anomalies?${qs(params)}`,
 
   // --- provenance / exports / validation ---
   dataSources: () => req<any>('/api/data-sources'),

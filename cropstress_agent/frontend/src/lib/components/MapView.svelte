@@ -16,6 +16,9 @@
   /** Optional comparison raster (workspace before/after); '' disables it. */
   export let baselineDate = '';
   export let baselineLayer = 'ndvi';
+  /** Multi-pixel ROI/patch selection state (used in expert pixel-patch mode). */
+  export let batchMode = false;
+  export let selectedPixels: Array<{ lon: number; lat: number; field_id?: string | null }> = [];
 
   let container: HTMLDivElement;
   let map: any = null;
@@ -174,7 +177,8 @@
             maxzoom: 16
           },
           fields: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-          anomalies: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+          anomalies: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          selectedPixelsSrc: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
         },
         layers: [
           { id: 'background', type: 'background', paint: { 'background-color': '#0a0f14' } },
@@ -231,6 +235,17 @@
                 '#94a3b8'],
               'line-width': 1.8
             }
+          },
+          {
+            id: 'selected-pixels-circle',
+            type: 'circle',
+            source: 'selectedPixelsSrc',
+            paint: {
+              'circle-radius': 6,
+              'circle-color': '#f59e0b',
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#ffffff'
+            }
           }
         ]
       },
@@ -280,7 +295,12 @@
     map.on('mouseleave', 'field-fill', () => (map.getCanvas().style.cursor = ''));
 
     map.on('click', (e: any) => {
-      dispatch('inspect', { lon: e.lngLat.lng, lat: e.lngLat.lat });
+      const point = { lon: e.lngLat.lng, lat: e.lngLat.lat };
+      if (batchMode || e?.originalEvent?.shiftKey) {
+        dispatch('addBatchPixel', point);
+      } else {
+        dispatch('inspect', point);
+      }
     });
     map.on('mousemove', 'anomaly-fill', (e: any) => {
       if (e.features?.length) {
@@ -314,6 +334,17 @@
     if (f && fieldsGeo) f.setData(fieldsGeo);
     const a: any = map.getSource('anomalies');
     if (a && anomaliesGeo) a.setData(anomaliesGeo);
+    const sp: any = map.getSource('selectedPixelsSrc');
+    if (sp) {
+      sp.setData({
+        type: 'FeatureCollection',
+        features: (selectedPixels || []).map((p, idx) => ({
+          type: 'Feature',
+          properties: { idx },
+          geometry: { type: 'Point', coordinates: [p.lon, p.lat] }
+        }))
+      });
+    }
     for (const id of ['field-fill', 'field-line']) {
       if (map.getLayer(id)) {
         map.setLayoutProperty(id, 'visibility', $fieldBoundariesVisible ? 'visible' : 'none');
@@ -333,7 +364,7 @@
     }
   }
 
-  $: if (map && ready) syncAll(), date, layer, qaMode, fieldsGeo, anomaliesGeo, selectedField, $fieldBoundariesVisible;
+  $: if (map && ready) syncAll(), date, layer, qaMode, fieldsGeo, anomaliesGeo, selectedField, selectedPixels, $fieldBoundariesVisible;
 
   // Re-frame when the scene extent arrives (async metadata load) or changes.
   $: if (map && ready && (sceneBounds || fieldsGeo || anomaliesGeo)) applyBounds();

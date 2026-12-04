@@ -2,17 +2,17 @@ import { useMemo, useState } from "react";
 import { ScatterChart, Scatter, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Line, ComposedChart, ReferenceLine } from "recharts";
 import { Panel, Label, Select, Stat, EmptyState } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
-import { MODELS, INDICATORS, FIELDS, getPairs, pearson, spearman, linReg, laggedCorr, DATES, LAST_IDX, FIELDS_WITH_SERIES, downsampleForDisplay } from "../data/data";
+import { MODELS, INDICATORS, pearson, spearman, linReg, laggedCorr, downsampleForDisplay } from "../data/data";
 import { useLocale, useT } from "../i18n";
 
 export default function Spectral() {
-  const { model, setModel, indicator, setIndicator, selectedFields, range, setRange } = useAnalysis();
+  const { model, setModel, indicator, setIndicator, selectedFields, range, setRange, fields, fieldsWithSeries, dates, lastIdx, getPairs } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
   const [season, setSeason] = useState<"all" | "wet" | "dry">("all");
   const [scope, setScope] = useState<"selection" | "all">("selection");
 
-  const fieldIds = useMemo(() => (scope === "all" ? FIELDS.map(f => f.id) : selectedFields), [scope, selectedFields]);
+  const fieldIds = useMemo(() => (scope === "all" ? fields.map(f => f.id) : selectedFields), [scope, fields, selectedFields]);
   const { xs, ys, meta } = useMemo(() => {
     const p = getPairs(model, indicator, fieldIds, range);
     if (season === "all") return p;
@@ -23,7 +23,7 @@ export default function Spectral() {
       if (ok) keep.push(i);
     });
     return { xs: keep.map(i => p.xs[i]), ys: keep.map(i => p.ys[i]), meta: keep.map(i => p.meta[i]) };
-  }, [model, indicator, fieldIds, range, season]);
+  }, [model, indicator, fieldIds, range, season, getPairs]);
 
   const r = pearson(xs, ys), rho = spearman(xs, ys), reg = linReg(xs, ys);
   // Display layer only: stride sample of the full pair set (stats use all pairs).
@@ -50,7 +50,7 @@ export default function Spectral() {
         return row;
       }),
     // `t` changes identity with the locale, which is exactly when the matrix labels must refresh.
-    [fieldIds, range, t]
+    [fieldIds, range, t, getPairs]
   );
 
   const indCols = INDICATORS.filter(i => i.kind !== "weather");
@@ -93,7 +93,7 @@ export default function Spectral() {
           <Label>{t("spectral.controls.scope")}</Label>
           <Select value={scope} onChange={v => setScope(v as typeof scope)}>
             <option value="selection">{t("spectral.controls.scopeSelection", { n: fmt.integer(selectedFields.length) })}</option>
-            <option value="all">{t("spectral.controls.scopeAll", { n: fmt.integer(FIELDS_WITH_SERIES.length) })}</option>
+            <option value="all">{t("spectral.controls.scopeAll", { n: fmt.integer(fieldsWithSeries.length) })}</option>
           </Select>
         </div>
         <div>
@@ -105,10 +105,10 @@ export default function Spectral() {
           </Select>
         </div>
         <div className="flex-1 min-w-48">
-          <Label>{t("spectral.controls.dateRange", { from: DATES[range[0]]?.slice(0, 7) ?? "—", to: DATES[range[1]]?.slice(0, 7) ?? "—" })}</Label>
+          <Label>{t("spectral.controls.dateRange", { from: dates[range[0]]?.slice(0, 7) ?? "—", to: dates[range[1]]?.slice(0, 7) ?? "—" })}</Label>
           <div className="flex gap-2">
-            <input type="range" min={0} max={LAST_IDX} value={range[0]} onChange={e => setRange([Math.min(+e.target.value, range[1]), range[1]])} aria-label={t("map.layer.rangeStart")} className="flex-1 accent-teal-700" />
-            <input type="range" min={0} max={LAST_IDX} value={range[1]} onChange={e => setRange([range[0], Math.max(+e.target.value, range[0])])} aria-label={t("map.layer.rangeEnd")} className="flex-1 accent-teal-700" />
+            <input type="range" min={0} max={lastIdx} value={range[0]} onChange={e => setRange([Math.min(+e.target.value, range[1]), range[1]])} aria-label={t("map.layer.rangeStart")} className="flex-1 accent-teal-700" disabled={!dates.length} />
+            <input type="range" min={0} max={lastIdx} value={range[1]} onChange={e => setRange([range[0], Math.max(+e.target.value, range[0])])} aria-label={t("map.layer.rangeEnd")} className="flex-1 accent-teal-700" disabled={!dates.length} />
           </div>
         </div>
         <div className="text-[11px] text-slate-500">{t("spectral.controls.pairedObs", { n: fmt.integer(xs.length) })}</div>

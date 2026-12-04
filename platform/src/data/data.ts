@@ -21,14 +21,11 @@ const SERIES_MODULES = import.meta.glob('./series_khuzestan.json', {
 const khuSeriesRaw: string | null = SERIES_MODULES['./series_khuzestan.json'] ?? null;
 
 export type ModelId =
-  | 'b0_calendar'
-  | 'b1_dsh'
-  | 'b1_cusum'
-  | 'masked_transformer'
-  | 'gru_ae'
-  | 'sts_net'
-  | 'tiny_cnn_mamba'
-  | 'time2agri';
+  | 'phenology_robust_z'
+  | 'isolation_forest'
+  | 'ssl_temporal_ae'
+  | 'olmoearth_phase_if'
+  | 'hitl_calibrated_meta';
 
 export type IndicatorId =
   | 'ndvi'
@@ -53,15 +50,14 @@ export interface ModelDef {
   descKey: string;
 }
 
+export const DEFAULT_MODEL_ID: ModelId = 'phenology_robust_z';
+
 export const MODELS: ModelDef[] = [
-  { id: 'b0_calendar', name: 'B0 Calendar DOY', short: 'B0-DOY', color: '#64748b', typeKey: 'model.b0_calendar.type', descKey: 'model.b0_calendar.desc' },
-  { id: 'b1_dsh', name: 'B1 Phenological DSH', short: 'B1-DSH', color: '#0f766e', typeKey: 'model.b1_dsh.type', descKey: 'model.b1_dsh.desc' },
-  { id: 'b1_cusum', name: 'B1 CUSUM Filter', short: 'B1-CUSUM', color: '#0284c7', typeKey: 'model.b1_cusum.type', descKey: 'model.b1_cusum.desc' },
-  { id: 'masked_transformer', name: 'SSL Masked Transformer', short: 'Masked-TF', color: '#7c3aed', typeKey: 'model.masked_transformer.type', descKey: 'model.masked_transformer.desc' },
-  { id: 'gru_ae', name: 'GRU Autoencoder', short: 'GRU-AE', color: '#65a30d', typeKey: 'model.gru_ae.type', descKey: 'model.gru_ae.desc' },
-  { id: 'sts_net', name: 'STS-Net 3D-CAE', short: 'STS-Net', color: '#d97706', typeKey: 'model.sts_net.type', descKey: 'model.sts_net.desc' },
-  { id: 'tiny_cnn_mamba', name: 'Tiny-CNN-Mamba', short: 'CNN-Mamba', color: '#2563eb', typeKey: 'model.tiny_cnn_mamba.type', descKey: 'model.tiny_cnn_mamba.desc' },
-  { id: 'time2agri', name: 'Time2Agri Contrastive', short: 'Time2Agri', color: '#be123c', typeKey: 'model.time2agri.type', descKey: 'model.time2agri.desc' },
+  { id: 'phenology_robust_z', name: 'M1 · Phenology Robust Z', short: 'M1-RobustZ', color: '#0f766e', typeKey: 'model.phenology_robust_z.type', descKey: 'model.phenology_robust_z.desc' },
+  { id: 'isolation_forest', name: 'M2 · Phase Isolation Forest', short: 'M2-IF', color: '#2563eb', typeKey: 'model.isolation_forest.type', descKey: 'model.isolation_forest.desc' },
+  { id: 'ssl_temporal_ae', name: 'M3 · Light SSL Temporal AE', short: 'M3-SSL-AE', color: '#7c3aed', typeKey: 'model.ssl_temporal_ae.type', descKey: 'model.ssl_temporal_ae.desc' },
+  { id: 'olmoearth_phase_if', name: 'M4 · OlmoEarth + Phase IF', short: 'M4-OlmoEarth', color: '#d97706', typeKey: 'model.olmoearth_phase_if.type', descKey: 'model.olmoearth_phase_if.desc' },
+  { id: 'hitl_calibrated_meta', name: 'M5 · HITL Calibrated Meta', short: 'M5-HITL-Meta', color: '#be123c', typeKey: 'model.hitl_calibrated_meta.type', descKey: 'model.hitl_calibrated_meta.desc' },
 ];
 
 export const modelById = (id: ModelId) => MODELS.find(m => m.id === id) || MODELS[0];
@@ -226,7 +222,9 @@ function decodeField(payload: SeriesPayload, fid: string): Obs[] {
     const chanProv: Record<string, string[]> = {};
     for (const c of channelOrder) chanProv[c] = expandRle(f.channelProvenance[c], n);
     const scoreProv: Record<string, string[]> = {};
-    for (const k of SCORE_KEYS) scoreProv[k] = expandRle(f.scoreProvenance[k], n);
+    for (const k of SCORE_KEYS) {
+      scoreProv[k] = f.scoreProvenance[k] ? expandRle(f.scoreProvenance[k], n) : new Array(n).fill('absent');
+    }
     const ndviArr = f.channels.ndvi;
     const obs: Obs[] = [];
     for (let i = 0; i < n; i++) {
@@ -236,17 +234,12 @@ function decodeField(payload: SeriesPayload, fid: string): Obs[] {
       const scoreProvMap = {} as Record<ModelId, ScoreProvenanceState>;
       const scoreFormula = {} as Record<ModelId, string | null>;
       for (const k of SCORE_KEYS) {
-        scores[k] = f.scores[k][i];
+        scores[k] = f.scores[k]?.[i] ?? null;
         const st = scoreProv[k][i];
         scoreProvMap[k] = (st === "model" || st === "proxy" || st === "absent" ? st : "absent") as ScoreProvenanceState;
-        // Derived from provenance exactly as the exporter records it:
-        // v5 model -> payload.scoreFormulas[k] ("<stem>:causal_bin_mse" for the
-        // causal main checkpoints, "<stem>_490:bin_mse_1mexp" for legacy),
-        // v4 model -> "<model>_490:bin_mse_1mexp", v4 proxy -> proxyFormulaId,
-        // absent -> null.
         scoreFormula[k] =
           st === "model"
-            ? scoreFormulas?.[k] ?? `${payload.checkpoints[k] ?? k}:bin_mse_1mexp`
+            ? scoreFormulas?.[k] ?? `${payload.checkpoints[k] ?? k}`
             : st === "proxy" ? (payload as V4Payload).proxyFormulaId : null;
       }
       const channels = {} as Record<string, number | null>;
@@ -626,11 +619,17 @@ export function moransI(values: (number | null)[], weights: Map<string, string[]
   return (finite.length / wsum) * (num / den);
 }
 
-export function getPairs(model: ModelId, indicator: IndicatorId, fieldIds: string[], range: [number, number]) {
+export function getPairsWithSeries(
+  seriesLookup: (fieldId: string) => Obs[],
+  model: ModelId,
+  indicator: IndicatorId,
+  fieldIds: string[],
+  range: [number, number]
+) {
   const xs: number[] = [], ys: number[] = [], meta: { field: string; date: string }[] = [];
   const lo = Math.min(range[0], range[1]), hi = Math.max(range[0], range[1]);
   fieldIds.forEach(fid => {
-    getSeries(fid).forEach(o => {
+    seriesLookup(fid).forEach(o => {
       if (o.idx < lo || o.idx > hi) return;
       const ind = (o as any)[indicator];
       const score = o.scores[model];
@@ -642,6 +641,10 @@ export function getPairs(model: ModelId, indicator: IndicatorId, fieldIds: strin
     });
   });
   return { xs, ys, meta };
+}
+
+export function getPairs(model: ModelId, indicator: IndicatorId, fieldIds: string[], range: [number, number]) {
+  return getPairsWithSeries(getSeries, model, indicator, fieldIds, range);
 }
 
 export const ANOMALY_THRESHOLD = 0.55;

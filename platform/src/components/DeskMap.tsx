@@ -1,24 +1,26 @@
-// DeskMap — raster context for the reviewed case (add-halqeh-anomaly-desk,
-// design D4). Given a case (polygon + centroid from the farms payload) and the
-// selected bin date, it fetches the tile server's /scenes index once, resolves
-// the nearest scene within ±bin_days of the bin date (preferring the selected
-// layer), overlays its NDVI/RGB tiles, and labels the scene date actually used
-// — which may differ from the bin date. With the tile server off, it degrades
-// to basemap + polygon with an explicit "scene absent" state (never a blank
-// stretch, never a broken-tile widget). scripts/serve_tiles.py is reused
-// unchanged; its contract (transparent-PNG 404s, zoom clamp 8–14) already
-// covers the degradation paths.
+// DeskMap — multi-layer spatial context for AnomalyDesk.
+//
+// Supports two non-synthetic tile & overlay sources cleanly:
+//  1) Connected CropStress Agent backend (`cropStressUrl`): serves calibrated
+//     HLS/S1 layers (`ndvi`, `rgb`, `ndmi`, `ndre`, `lst`, `vv`, `vh`, `fmask`,
+//     `anomaly`) + QA filter mode + per-pixel anomaly/hotspot points.
+//  2) Local `scripts/serve_tiles.py` fallback (`ndvi`, `rgb` within ±binDays).
+//
+// When neither server responds or no scene covers the date, degrades explicitly
+// to basemap + field polygon with "scene absent" status (never fabricated data).
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { DESK, nearestScene, type DeskCase } from "../data/desk";
 import { useAnalysis } from "../context/AnalysisContext";
 import { useT } from "../i18n";
+import { type PixelAnomalyPoint } from "../utils/deskBenchmark";
 
 interface SceneEntry {
   date: string;
   has_rgb: boolean;
   has_ndvi: boolean;
+  sensor?: string;
 }
 
 type ScenesState =
@@ -26,25 +28,69 @@ type ScenesState =
   | { status: "ok"; scenes: SceneEntry[] }
   | { status: "unavailable" };
 
+export type DeskMapLayer =
+  | "ndvi"
+  | "rgb"
+  | "ndmi"
+  | "ndre"
+  | "lst"
+  | "vv"
+  | "vh"
+  | "anomaly"
+  | "persistent"
+  | "fmask";
+
+export type QaMode = "flags_only" | "strict_cloud" | "spatial_outlier_cloud";
+
+const LAYER_OPTIONS: DeskMapLayer[] = [
+  "ndvi",
+  "rgb",
+  "ndmi",
+  "ndre",
+  "lst",
+  "vv",
+  "vh",
+  "anomaly",
+  "persistent",
+  "fmask",
+];
+
+const QA_OPTIONS: QaMode[] = ["flags_only", "strict_cloud", "spatial_outlier_cloud"];
+
 const TILE_DARK = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 const TILE_LIGHT = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION = "© OpenStreetMap © CARTO";
 const TILE_SERVER_BASE = "http://127.0.0.1:8765";
 const KHUZESTAN_CENTER: [number, number] = [31.0217, 48.2794];
 
+function scoreColor(score: number | null, flagged: boolean): string {
+  if (flagged || (score != null && score >= 0.8)) return "#e11d48";
+  if (score != null && score >= 0.6) return "#d97706";
+  if (score != null && score >= 0.4) return "#0284c7";
+  return "#0f766e";
+}
+
 export default function DeskMap({
   item,
   polygon,
   centroid,
   binDate,
-  height = "320px",
+  cropStressUrl = null,
+  liveScenes = [],
+  pixelPoints = [],
+  qaMode = "flags_only",
+  onQaModeChange,
+  height = "360px",
 }: {
   item: DeskCase;
-  /** Field polygon [lat, lng][] from the farms payload (farms_khuzestan.json). */
   polygon: [number, number][];
   centroid: [number, number] | null;
-  /** The reviewed bin's date (ISO) — scenes are resolved against it. */
   binDate: string | null;
+  cropStressUrl?: string | null;
+  liveScenes?: Array<{ date: string; sensor?: string }>;
+  pixelPoints?: PixelAnomalyPoint[];
+  qaMode?: QaMode;
+  onQaModeChange?: (mode: QaMode) => void;
   height?: string;
 }) {
   const { dark } = useAnalysis();
@@ -52,28 +98,31 @@ export default function DeskMap({
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const polyLayerRef = useRef<L.LayerGroup | null>(null);
+  const pixelLayerRef = useRef<L.LayerGroup | null>(null);
   const baseRef = useRef<L.TileLayer | null>(null);
   const rasterRef = useRef<L.TileLayer | null>(null);
-  const [scenes, setScenes] = useState<ScenesState>({ status: "loading" });
-  const [layer, setLayer] = useState<"ndvi" | "rgb">("ndvi");
-  const [opacity, setOpacity] = useState(0.7);
 
-  // Map lifecycle — mount once (BUG-04 pattern: never recreate on theme change).
+  const [scenes, setScenes] = useState<ScenesState>({ status: "loading" });
+  const [layer, setLayer] = useState<DeskMapLayer>("ndvi");
+  const [opacity, setOpacity] = useState(0.75);
+  const [showPixels, setShowPixels] = useState(true);
+
   useEffect(() => {
     if (!ref.current || mapRef.current) return;
     const map = L.map(ref.current, { zoomControl: true, attributionControl: true }).setView(KHUZESTAN_CENTER, 11);
     mapRef.current = map;
     polyLayerRef.current = L.layerGroup().addTo(map);
+    pixelLayerRef.current = L.layerGroup().addTo(map);
     return () => {
       map.remove();
       mapRef.current = null;
       polyLayerRef.current = null;
+      pixelLayerRef.current = null;
       baseRef.current = null;
       rasterRef.current = null;
     };
   }, []);
 
-  // Theme → tile layer only.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -84,8 +133,7 @@ export default function DeskMap({
     baseRef.current = L.tileLayer(dark ? TILE_DARK : TILE_LIGHT, { attribution: ATTRIBUTION }).addTo(map);
   }, [dark]);
 
-  // /scenes fetch — once per mount. Failure IS the degradation state (tile
-  // server not running): explicit "absent" copy, basemap + polygon stay.
+  // Fallback local tile server (/scenes)
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
@@ -106,40 +154,89 @@ export default function DeskMap({
     };
   }, []);
 
-  // Field polygon + centroid — redrawn per case; fit so the field fills the map.
+  // Polygon + centroid
   useEffect(() => {
-    const layer = polyLayerRef.current;
+    const grp = polyLayerRef.current;
     const map = mapRef.current;
-    if (!layer || !map) return;
-    layer.clearLayers();
+    if (!grp || !map) return;
+    grp.clearLayers();
     if (polygon.length) {
       L.polygon(polygon, {
-        color: "#1c1915",
+        color: dark ? "#e2e8f0" : "#1c1915",
         weight: 2,
         fillColor: "#2f6b45",
-        fillOpacity: 0.25,
-      }).addTo(layer);
+        fillOpacity: 0.18,
+      }).addTo(grp);
       if (centroid) {
-        L.circleMarker(centroid, { radius: 5, color: "#1c1915", fillColor: "#ffffff", fillOpacity: 1, weight: 2 }).addTo(layer);
+        L.circleMarker(centroid, {
+          radius: 4.5,
+          color: "#1c1915",
+          fillColor: "#ffffff",
+          fillOpacity: 1,
+          weight: 1.5,
+        }).addTo(grp);
       }
-      map.fitBounds(L.latLngBounds(polygon.map(([lat, lng]) => L.latLng(lat, lng))), { padding: [24, 24], maxZoom: 14 });
+      map.fitBounds(L.latLngBounds(polygon.map(([lat, lng]) => L.latLng(lat, lng))), { padding: [24, 24], maxZoom: 15 });
     }
-  }, [polygon, centroid, item.id]);
+  }, [polygon, centroid, item.id, dark]);
 
-  // Raster resolution: nearest scene within ±bin_days, preferring the selected
-  // layer; fall back to the other layer only when the requested one is absent
-  // for every candidate scene (never silently relabels the bin date).
+  // Per-pixel anomaly / persistent hotspot overlay markers (when returned by CropStress bridge)
+  useEffect(() => {
+    const grp = pixelLayerRef.current;
+    if (!grp) return;
+    grp.clearLayers();
+    if (!showPixels || !pixelPoints.length) return;
+    const usePersistent = layer === "persistent";
+    for (const pt of pixelPoints.slice(0, 600)) {
+      const val = usePersistent ? pt.persistent_pixel_score : pt.ensemble_score;
+      const color = scoreColor(val, !usePersistent && pt.flagged);
+      const marker = L.circleMarker([pt.lat, pt.lon], {
+        radius: 4,
+        color,
+        fillColor: color,
+        fillOpacity: 0.72,
+        weight: 1,
+      });
+      const lines = [
+        `row=${pt.row}, col=${pt.col}${pt.field_id ? ` (${pt.field_id})` : ""}`,
+        `date=${pt.date}${pt.tau != null ? ` · tau=${pt.tau.toFixed(2)}` : ""}`,
+        `ensemble=${pt.ensemble_score != null ? pt.ensemble_score.toFixed(3) : "absent"} · persistent=${pt.persistent_pixel_score != null ? pt.persistent_pixel_score.toFixed(3) : "absent"}`,
+      ];
+      marker.bindTooltip(lines.join(" | "));
+      marker.addTo(grp);
+    }
+  }, [pixelPoints, showPixels, layer]);
+
   const windowDays = DESK.provenance.binDays;
-  const resolution = useMemo<{ scene: SceneEntry; layer: "ndvi" | "rgb" } | null>(() => {
+
+  // Resolve nearest scene from CropStress bridge first, else serve_tiles.py
+  const liveMatch = useMemo(() => {
+    if (!cropStressUrl || !liveScenes.length || !binDate) return null;
+    const binMs = Date.parse(binDate);
+    if (!Number.isFinite(binMs)) return null;
+    let best: { date: string; delta: number } | null = null;
+    for (const s of liveScenes) {
+      const iso = s.date.slice(0, 10);
+      const delta = Math.abs(Date.parse(iso) - binMs);
+      if (delta <= windowDays * 86400000 && (!best || delta < best.delta)) {
+        best = { date: s.date, delta };
+      }
+    }
+    return best?.date ?? liveScenes[liveScenes.length - 1]?.date ?? null;
+  }, [cropStressUrl, liveScenes, binDate, windowDays]);
+
+  const localResolution = useMemo<{ scene: SceneEntry; layer: "ndvi" | "rgb" } | null>(() => {
+    if (cropStressUrl && liveMatch) return null;
     if (scenes.status !== "ok" || !binDate) return null;
-    const preferred = nearestScene(scenes.scenes, binDate, layer, windowDays);
-    if (preferred) return { scene: preferred, layer };
-    const other = layer === "ndvi" ? "rgb" : "ndvi";
+    const targetLayer: "ndvi" | "rgb" = layer === "rgb" ? "rgb" : "ndvi";
+    const preferred = nearestScene(scenes.scenes, binDate, targetLayer, windowDays);
+    if (preferred) return { scene: preferred, layer: targetLayer };
+    const other = targetLayer === "ndvi" ? "rgb" : "ndvi";
     const fallback = nearestScene(scenes.scenes, binDate, other, windowDays);
     return fallback ? { scene: fallback, layer: other } : null;
-  }, [scenes, binDate, layer, windowDays]);
+  }, [cropStressUrl, liveMatch, scenes, binDate, layer, windowDays]);
 
-  // Raster overlay — swapped when scene/layer changes, opacity updated in place.
+  // Raster overlay
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -147,9 +244,24 @@ export default function DeskMap({
       map.removeLayer(rasterRef.current);
       rasterRef.current = null;
     }
-    if (!resolution) return;
+    if (cropStressUrl && liveMatch) {
+      const apiLayer = layer === "persistent" ? "anomaly" : layer;
+      rasterRef.current = L.tileLayer(
+        `${cropStressUrl}/api/tiles/${encodeURIComponent(apiLayer)}/${encodeURIComponent(liveMatch)}/{z}/{x}/{y}.png?qa_mode=${encodeURIComponent(qaMode)}`,
+        {
+          minNativeZoom: 8,
+          maxNativeZoom: 16,
+          maxZoom: 18,
+          opacity,
+          errorTileUrl: "",
+          attribution: "HLS / Sentinel-1 (CropStress Agent)",
+        },
+      ).addTo(map);
+      return;
+    }
+    if (!localResolution) return;
     rasterRef.current = L.tileLayer(
-      `${TILE_SERVER_BASE}/tiles/${resolution.scene.date}/${resolution.layer}/{z}/{x}/{y}.png`,
+      `${TILE_SERVER_BASE}/tiles/${localResolution.scene.date}/${localResolution.layer}/{z}/{x}/{y}.png`,
       {
         minNativeZoom: 8,
         maxNativeZoom: 14,
@@ -159,38 +271,63 @@ export default function DeskMap({
         attribution: "Landsat Collection-2 Level-2",
       },
     ).addTo(map);
-    // opacity intentionally excluded: slider drags go through setOpacity below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolution?.scene.date, resolution?.layer]);
+  }, [cropStressUrl, liveMatch, localResolution?.scene.date, localResolution?.layer, layer, qaMode]);
 
   useEffect(() => {
     rasterRef.current?.setOpacity(opacity);
   }, [opacity]);
 
   const statusText = (() => {
+    if (cropStressUrl && liveMatch) {
+      return t("desk.map.sceneDate", { scene: liveMatch, bin: binDate ?? "—" });
+    }
     if (scenes.status === "loading") return t("desk.map.loading");
     if (scenes.status === "unavailable") return t("desk.map.serverAbsent");
-    // Bin dates are shown at full ISO precision — never month-truncated —
-    // because the label's job is to expose scene-vs-bin day drift.
     if (!binDate) return t("desk.map.sceneAbsent", { bin: "—" });
-    if (!resolution) return t("desk.map.sceneAbsent", { bin: binDate });
-    return t("desk.map.sceneDate", { scene: resolution.scene.date, bin: binDate });
+    if (!localResolution) return t("desk.map.sceneAbsent", { bin: binDate });
+    return t("desk.map.sceneDate", { scene: localResolution.scene.date, bin: binDate });
   })();
 
   return (
     <figure className="rounded-2xl border border-[var(--desk-line)] bg-[var(--desk-card)] p-3" data-desk-map>
       <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--desk-muted)]">
-        <span>{t("desk.map.title")}</span>
-        <span className="flex items-center gap-2">
+        <span className="font-medium text-[var(--desk-ink)]">{t("desk.map.title")}</span>
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={layer}
-            onChange={e => setLayer(e.target.value as "ndvi" | "rgb")}
+            onChange={e => setLayer(e.target.value as DeskMapLayer)}
             aria-label={t("map.layer.rasterLayer")}
-            className="border border-[var(--desk-line)] bg-[var(--desk-card)] px-1.5 py-1 text-[11px] text-[var(--desk-ink)]"
+            className="border border-[var(--desk-line)] bg-[var(--desk-card)] px-2 py-1 text-[11px] text-[var(--desk-ink)]"
           >
-            <option value="ndvi">{t("map.layer.rasterNdvi")}</option>
-            <option value="rgb">{t("map.layer.rasterRgb")}</option>
+            {LAYER_OPTIONS.map(opt => (
+              <option key={opt} value={opt}>
+                {t(`desk.map.layer.${opt}`)}
+              </option>
+            ))}
           </select>
+          <select
+            value={qaMode}
+            onChange={e => onQaModeChange?.(e.target.value as QaMode)}
+            aria-label={t("desk.map.qaModeLabel")}
+            className="border border-[var(--desk-line)] bg-[var(--desk-card)] px-2 py-1 text-[11px] text-[var(--desk-ink)]"
+          >
+            {QA_OPTIONS.map(q => (
+              <option key={q} value={q}>
+                {t(`desk.map.qa.${q}`)}
+              </option>
+            ))}
+          </select>
+          {pixelPoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPixels(v => !v)}
+              aria-pressed={showPixels}
+              className="border border-[var(--desk-line)] bg-[var(--desk-card)] px-2 py-1 text-[11px] text-[var(--desk-ink)]"
+            >
+              {t("desk.map.pixelOverlayCount", { n: String(pixelPoints.length) })}
+            </button>
+          )}
           <input
             type="range"
             min={0}
@@ -201,14 +338,14 @@ export default function DeskMap({
             aria-label={t("map.layer.rasterOpacity", { value: String(Math.round(opacity * 100) / 100) })}
             className="accent-[#2f6b45]"
           />
-        </span>
+        </div>
       </figcaption>
       <div ref={ref} dir="ltr" style={{ height, width: "100%", zIndex: 0 }} className="bg-[#e7e0d4]" />
       <p className="mt-2 text-xs text-[var(--desk-muted)]" dir="auto">
         {statusText}
       </p>
       <p className="mt-1 text-[10px] text-[var(--desk-muted)]" dir="auto">
-        {t("desk.map.locatorNote")}
+        {cropStressUrl ? t("desk.map.liveBridgeNote") : t("desk.map.locatorNote")}
       </p>
     </figure>
   );

@@ -29,11 +29,14 @@ import {
   type DeskMode,
   type DeskVerdict,
 } from "../data/desk";
-import { fieldById } from "../data/data";
+import { useAnalysis } from "../context/AnalysisContext";
 import { useLocale, useT } from "../i18n";
 import { SeasonRing } from "../components/SeasonRing";
 import { SeasonChart } from "../components/SeasonChart";
-import DeskMap from "../components/DeskMap";
+import DeskMap, { type QaMode } from "../components/DeskMap";
+import { DeskMultiTimelines } from "../components/DeskMultiTimelines";
+import { CropStressBridgePanel, type CropStressBridgeState } from "../components/CropStressBridgePanel";
+import { buildSynchronizedTimelines } from "../utils/deskBenchmark";
 import {
   loadDeskNotes,
   loadDeskUi,
@@ -55,6 +58,7 @@ const FILTERS: { id: DeskFilter; labelKey: string }[] = [
 ];
 
 export default function AnomalyDesk() {
+  const { fieldById, getSeries } = useAnalysis();
   const { fmt } = useLocale();
   const t = useT();
 
@@ -65,6 +69,15 @@ export default function AnomalyDesk() {
   const [binIndex, setBinIndex] = useState<number | null>(null);
   const [verdicts, setVerdicts] = useState<DeskVerdicts>(() => loadDeskVerdicts());
   const [notes, setNotes] = useState<DeskNotes>(() => loadDeskNotes());
+  const [qaMode, setQaMode] = useState<QaMode>("flags_only");
+  const [bridge, setBridge] = useState<CropStressBridgeState>({
+    connectedUrl: null,
+    configured: false,
+    scenes: [],
+    farms: [],
+    fieldTimeline: [],
+    pixelPoints: [],
+  });
 
   const visible = useMemo(() => {
     return DESK_CASES.filter(c => {
@@ -78,6 +91,22 @@ export default function AnomalyDesk() {
   const item: DeskCase | undefined = visible.find(c => c.id === caseId) ?? visible[0] ?? DESK_CASES[0];
   const index = item ? Math.max(0, visible.findIndex(c => c.id === item.id)) : 0;
   const bin = item && binIndex != null ? item.bins[binIndex] : undefined;
+
+  const synchronizedRows = useMemo(() => {
+    if (!item) return [];
+    const series = getSeries(item.fieldId);
+    return buildSynchronizedTimelines({
+      deskCase: item,
+      seriesObs: series,
+      liveTimeline: bridge.fieldTimeline,
+    });
+  }, [item, bridge.fieldTimeline, getSeries]);
+
+  const activePixelPoints = useMemo(() => {
+    if (!bridge.pixelPoints.length || !item) return [];
+    const matched = bridge.pixelPoints.filter(p => p.field_id === item.fieldId);
+    return matched.length ? matched : bridge.pixelPoints;
+  }, [bridge.pixelPoints, item]);
 
   // Opening a case lands on its first flagged bin; a stale bin index (case
   // switch, shorter cycle) resets to the same default. Null-safe on empty sets.
@@ -393,11 +422,35 @@ export default function AnomalyDesk() {
             />
             <p className="text-xs text-[var(--desk-muted)]">{t("desk.export.hint")}</p>
 
+            <DeskMultiTimelines
+              rows={synchronizedRows}
+              onPickDate={pickedDate => {
+                const matchIdx = item.bins.findIndex(b => b.d.slice(0, 10) === pickedDate.slice(0, 10));
+                if (matchIdx >= 0) setBinIndex(matchIdx);
+              }}
+            />
+
             <DeskMap
               item={item}
               polygon={farm.polygon as [number, number][]}
               centroid={farm.centroid as [number, number] | null}
               binDate={bin?.d ?? null}
+              cropStressUrl={bridge.connectedUrl}
+              liveScenes={bridge.scenes}
+              pixelPoints={activePixelPoints}
+              qaMode={qaMode}
+              onQaModeChange={setQaMode}
+            />
+
+            <CropStressBridgePanel
+              activeFieldId={item.fieldId}
+              qaMode={qaMode}
+              onQaModeChange={setQaMode}
+              onBridgeUpdate={setBridge}
+              onPickField={fid => {
+                const match = DESK_CASES.find(c => c.fieldId === fid || c.code === fid);
+                if (match) pickCase(match.id);
+              }}
             />
           </section>
         </div>

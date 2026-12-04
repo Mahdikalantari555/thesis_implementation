@@ -601,3 +601,15 @@ runs); the desk degrades to basemap + polygon + explicit "scene absent" copy wit
 the tile server stopped, reusing the transparent-PNG 404 contract unchanged.
 Evidence: `reports/screenshots/audit/` (EN server-up, 9 views + desk scenarios) —
 see the run's `audit.json` for per-view tallies.
+
+---
+
+## Addendum — multi-method-anomaly-benchmark-and-desk & flexible field scope (2026-12-04)
+
+Four UI/data bugs uncovered during flexible 32-field GeoJSON migration and headless Chromium inspection (`playwright-cli`), all fixed and verified on Round-2 desktop + Persian RTL passes (0 console errors, 0 page errors):
+
+- **BUG-42 (P1, Fixed) — Static 490-field / legacy B1 module imports across views.** Seven views (`MapExplorer`, `Temporal`, `Spectral`, `Validation`, `Spatial`, `Reports`, `AnomalyDesk`) plus `ModelComparison`/`Overview` imported static `FIELDS`/`DATES`/`getSeries` or legacy `b0_calendar`/`b1_dsh`/`sts_net` IDs. All views now consume reactive `useAnalysis()` state (`datasetLoader.ts`) and active `M1–M5` IDs.
+- **BUG-43 (P1, Fixed) — Leaflet map pane bleeding through `DatasetScopeControl` popover.** Leaflet tile/overlay panes (`z-[500]`) visually punched through the dataset-scope dialog (`z-50`). Raised dialog stacking to `z-[1200]`, added outside-click + `Escape` dismissal, and auto-closed on upload/sync/reset.
+- **BUG-44 (P0, Fixed) — Empty-series GeoJSON load rendered `0.000` / `0.0%` / `—–—`.** When loading polygons-only GeoJSON (`dates.length === 0`), `Overview.tsx` donut/model list and `ModelComparison.tsx` tables (`indCorr`, `fieldLevel`) rendered `mean([]) = 0.000` or concatenated empty range bounds (`—–—`). Fixed all guards so missing observations render `—` consistently across both locales.
+- **BUG-45 (P2, Fixed) — Sidebar tagline duplication & merged footer lines.** `en.ts` / `fa.ts` repeated the second line inside `app.tagline`, and `App.tsx` sidebar footer rendered two text spans inline without a block break. Fixed copy and stacked the footer cleanly.
+

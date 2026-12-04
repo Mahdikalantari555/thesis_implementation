@@ -2,21 +2,21 @@ import { useMemo, useState } from "react";
 import { ScatterChart, Scatter, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Line, ComposedChart, ReferenceLine, BarChart, Bar, Cell } from "recharts";
 import { Panel, Label, Select, Stat, SigBadge, PipelineDataBadge, EmptyState } from "../components/ui";
 import { useAnalysis } from "../context/AnalysisContext";
-import { MODELS, INDICATORS, FIELDS, getPairs, pearson, spearman, kendall, partialCorr, linReg, fisherCI, pValue, laggedCorr, DATES, LAST_IDX, ANOMALY_THRESHOLD, FIELDS_WITH_SERIES, downsampleForDisplay, type IndicatorId } from "../data/data";
+import { MODELS, INDICATORS, pearson, spearman, kendall, partialCorr, linReg, fisherCI, pValue, laggedCorr, ANOMALY_THRESHOLD, downsampleForDisplay, type IndicatorId } from "../data/data";
 import { useLocale, useT } from "../i18n";
 import { ShieldAlert, Info } from "lucide-react";
 
 export default function Validation() {
-  const { model, setModel, indicator, setIndicator, selectedFields, range, setRange, addExperiment } = useAnalysis();
+  const { model, setModel, indicator, setIndicator, selectedFields, range, setRange, addExperiment, fields, fieldsWithSeries, dates, lastIdx, getPairs } = useAnalysis();
   const t = useT();
   const { fmt, locale } = useLocale();
   const [control, setControl] = useState<IndicatorId>("ndmi");
   const [scope, setScope] = useState<"selection" | "all">("selection");
   const [saved, setSaved] = useState(false);
 
-  const fieldIds = useMemo(() => (scope === "all" ? FIELDS.map(f => f.id) : selectedFields), [scope, selectedFields]);
-  const { xs, ys } = useMemo(() => getPairs(model, indicator, fieldIds, range), [model, indicator, fieldIds, range]);
-  const ctrl = useMemo(() => getPairs(model, control, fieldIds, range), [model, control, fieldIds, range]);
+  const fieldIds = useMemo(() => (scope === "all" ? fields.map(f => f.id) : selectedFields), [scope, fields, selectedFields]);
+  const { xs, ys } = useMemo(() => getPairs(model, indicator, fieldIds, range), [model, indicator, fieldIds, range, getPairs]);
+  const ctrl = useMemo(() => getPairs(model, control, fieldIds, range), [model, control, fieldIds, range, getPairs]);
 
   const n = xs.length;
   const r = pearson(xs, ys), rho = spearman(xs, ys), tau = kendall(xs, ys);
@@ -50,15 +50,15 @@ export default function Validation() {
   // Robustness by year — derived from the actual date axis (BUG-02: the old
   // version hard-coded four year windows [0,12] … [36,48]).
   const byYear = useMemo(() => {
-    const years = Array.from(new Set(DATES.map(d => d.slice(0, 4))));
+    const years = Array.from(new Set(dates.map(d => d.slice(0, 4))));
     return years.map(y => {
-      const idx = DATES.map((d, i) => (d.startsWith(y) ? i : -1)).filter(i => i >= 0);
+      const idx = dates.map((d, i) => (d.startsWith(y) ? i : -1)).filter(i => i >= 0);
       const lo2 = idx[0] ?? 0;
       const hi2 = idx[idx.length - 1] ?? 0;
       const p2 = getPairs(model, indicator, fieldIds, [lo2, hi2]);
       return { year: y, r: +pearson(p2.xs, p2.ys).toFixed(3), n: p2.xs.length };
     });
-  }, [model, indicator, fieldIds]);
+  }, [model, indicator, fieldIds, dates, getPairs]);
 
   // Temporal consistency: split-half correlation
   const half = Math.floor(n / 2);
@@ -144,14 +144,14 @@ export default function Validation() {
           <Label>{t("validation.controls.scope")}</Label>
           <Select value={scope} onChange={v => setScope(v as typeof scope)}>
             <option value="selection">{t("validation.controls.scopeSelection")}</option>
-            <option value="all">{t("validation.controls.scopeAll", { n: fmt.integer(FIELDS_WITH_SERIES.length) })}</option>
+            <option value="all">{t("validation.controls.scopeAll", { n: fmt.integer(fieldsWithSeries.length) })}</option>
           </Select>
         </div>
         <div className="flex-1 min-w-48">
-          <Label>{t("validation.controls.range", { from: DATES[range[0]]?.slice(0, 7) ?? "—", to: DATES[range[1]]?.slice(0, 7) ?? "—" })}</Label>
+          <Label>{t("validation.controls.range", { from: dates[range[0]]?.slice(0, 7) ?? "—", to: dates[range[1]]?.slice(0, 7) ?? "—" })}</Label>
           <div className="flex gap-2">
-            <input type="range" min={0} max={LAST_IDX} value={range[0]} onChange={e => setRange([Math.min(+e.target.value, range[1]), range[1]])} aria-label={t("map.layer.rangeStart")} className="flex-1 accent-teal-700" />
-            <input type="range" min={0} max={LAST_IDX} value={range[1]} onChange={e => setRange([range[0], Math.max(+e.target.value, range[0])])} aria-label={t("map.layer.rangeEnd")} className="flex-1 accent-teal-700" />
+            <input type="range" min={0} max={lastIdx} value={range[0]} onChange={e => setRange([Math.min(+e.target.value, range[1]), range[1]])} aria-label={t("map.layer.rangeStart")} className="flex-1 accent-teal-700" disabled={!dates.length} />
+            <input type="range" min={0} max={lastIdx} value={range[1]} onChange={e => setRange([range[0], Math.max(+e.target.value, range[0])])} aria-label={t("map.layer.rangeEnd")} className="flex-1 accent-teal-700" disabled={!dates.length} />
           </div>
         </div>
         <button onClick={save} className="h-8 px-3 bg-teal-700 text-white text-[12px]">
@@ -298,7 +298,7 @@ export default function Validation() {
                 <br />
                 fields=[{fieldIds.slice(0, 4).join(",")}
                 {fieldIds.length > 4 ? `, … (${fieldIds.length})` : ""}]<br />
-                range={DATES[range[0]]?.slice(0, 7) ?? "—"}→{DATES[range[1]]?.slice(0, 7) ?? "—"} · n={n} · method=pearson/spearman/kendall/partial
+                range={dates[range[0]]?.slice(0, 7) ?? "—"}→{dates[range[1]]?.slice(0, 7) ?? "—"} · n={n} · method=pearson/spearman/kendall/partial
                 <br />
                 locale={locale}
               </div>

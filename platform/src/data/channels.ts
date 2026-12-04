@@ -39,35 +39,29 @@ export const CHANNEL_NAMES = CHANNELS.map(c => c.name);
 
 export type ChannelId = (typeof CHANNELS)[number]['name'];
 
-// ── Score registry (contract v5) ─────────────────────────────────────────────
+// ── Score registry (MPC Multi-Sensor Benchmark + HITL) ─────────────────────────
 // Provenance of an anomaly score for one observation: "model" when computed by
-// a loaded checkpoint, "absent" when no score exists (missing/failed checkpoint
-// or unmapped acquisition). Contract v5 removed the CWSI proxy fallback — no
-// observation ever carries "proxy"; the baseline slots keep "proxy" only as
-// their registry kind (they would need a non-CWSI formula artifact to score).
+// an active benchmark method or live cropstress_agent, "absent" when no score
+// exists (offline / unmounted weights / masked observation).
 export type ScoreProvenanceState = 'model' | 'proxy' | 'absent';
 
-/** Contract version recorded on every exported farm record (v5: stress flag). */
+/** Contract version recorded on exported farm records. */
 export const CONTRACT_VERSION = 5;
 
 export interface ScoreSpec {
   name: string;
   provenanceDefault: ScoreProvenanceState;
-  /** Checkpoint stem under checkpoints/ (pt + json sidecar) when model-backed. */
+  /** Method / artifact stem when backed by live pipeline or checkpoint. */
   checkpoint?: string;
 }
 
-// Order mirrors the platform MODELS list (data.ts); mirror of
-// scripts/platform_channels.py::SCORE_REGISTRY.
+// Order mirrors the platform MODELS list (data.ts) and CropStress benchmark.
 export const SCORES: ScoreSpec[] = [
-  { name: 'b0_calendar', provenanceDefault: 'proxy' },
-  { name: 'b1_dsh', provenanceDefault: 'proxy' },
-  { name: 'b1_cusum', provenanceDefault: 'proxy' },
-  { name: 'masked_transformer', provenanceDefault: 'model', checkpoint: 'masked_transformer_main' },
-  { name: 'gru_ae', provenanceDefault: 'model', checkpoint: 'gru_ae_main' },
-  { name: 'sts_net', provenanceDefault: 'model', checkpoint: 'sts_net_490' },
-  { name: 'tiny_cnn_mamba', provenanceDefault: 'model', checkpoint: 'tiny_cnn_mamba_490' },
-  { name: 'time2agri', provenanceDefault: 'model', checkpoint: 'time2agri_490' },
+  { name: 'phenology_robust_z', provenanceDefault: 'proxy' },
+  { name: 'isolation_forest', provenanceDefault: 'model', checkpoint: 'mpc_isolation_forest' },
+  { name: 'ssl_temporal_ae', provenanceDefault: 'model', checkpoint: 'mpc_ssl_temporal_ae' },
+  { name: 'olmoearth_phase_if', provenanceDefault: 'absent', checkpoint: 'olmoearth_v1_2_nano' },
+  { name: 'hitl_calibrated_meta', provenanceDefault: 'model', checkpoint: 'hitl_logistic_meta' },
 ];
 
 export const scoreByName = (name: string): ScoreSpec | undefined =>

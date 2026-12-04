@@ -1,0 +1,12 @@
+# Proposal: MPC Radiometry Recovery, Canonical Grid Alignment & Pixel-Level Labeling
+
+## Why
+Auditing the real sample archive (`/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025`, scenes `S1A_IW_GRDH` 2020-01-03, `HLS.L30` 2020-01-14, and `HLS.S30` 2020-01-16) against `cropstress_agent` uncovered three physical/structural gaps plus a labeling bottleneck:
+1. **Sentinel-1 Linear Power vs Hardcoded dB (`MTL.json["radiometry"]`)**: Sample `MTL.json` declares `measure: "gamma0"`, `scale: "linear power"`, and `output_nodata: 0.0` (`VV` 0.008–192.4, `VH` 0.0009–7.56). Treating raw power values as `"db"` broke valid-range checks, `vh_vv = vh - vv`, and Track C SAR backscatter delta (`-1.2 dB`) disambiguation.
+2. **HLS L30 `lwir11` Provenance-Verified TOA BT Recovery**: Sample `lwir11.tif` (`0.1208..0.1698` float32) resulted from `sr_scale = 0.0001` applied uniformly to HLS L30 v2.0 Band 10 (`int16` TOA Brightness Temperature scaled by `0.01 °C`). Instead of discarding all thermal data via blind quarantine, `(raw / sr_scale) * 0.01 + 273.15` recovers exact physical Kelvin (`285.23 K..290.13 K`) while preserving the `< 150 K` / `> 400 K` fail-closed quarantine and tagging `physical_quantity="toa_brightness_temperature"` (never mislabeled as atmospherically corrected LST).
+3. **Cross-Sensor Grid Resolution Alignment**: S1 is 10 m (`329x524`), S30 is 30 m (`110x175`), and L30 is 29.91 m (`110x175`, 16.5 m right-edge offset). Multi-sensor fusion requires linear-power-domain resampling of S1 and L30 onto the canonical 30 m optical anchor grid while keeping native 10 m S1 inspection intact.
+4. **Pixel-Level Labeling & Stratified Blind Queue**: Expert ground-truth labels for calibration and held-out evaluation must be created at **pixel level** (single pixels + polygon/brush multi-pixel sets) in `cropstress_agent`, sampled across all score strata under blind mode to eliminate selection/confirmation bias.
+
+## Scope & Preserved DDR Invariants
+- Preserves DDR §1–§5: no METRIC dependencies, composite keys `YYYY-MM-DD__L30|S30|S1`, external `Farms_subset.geojson` CRS projection, clean `configured: false` startup, `flags_only` QA default (snow bit 4 never masked), two-axis blind taxonomy, and append-only SQLite revision history.
+- Adds radiometric fixes, multi-sensor alignment utilities, batch pixel-level annotation API + polygon/brush map tool in `cropstress_agent`, and a stratified blind pixel sampling queue.

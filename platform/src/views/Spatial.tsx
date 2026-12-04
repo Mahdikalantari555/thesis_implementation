@@ -1,38 +1,46 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ScatterChart, Scatter } from "recharts";
 import MapView from "../components/MapView";
 import { Panel, Label, Select, Stat, Badge, EmptyState, fmtObs } from "../components/ui";
-import { useAnalysis, DEFAULT_DATE_IDX } from "../context/AnalysisContext";
-import { FIELDS, MODELS, INDICATORS, getSeries, moransI, pearson, mean, DATES, LAST_IDX, fieldById, clampIdx, monthAt, tickInterval } from "../data/data";
+import { useAnalysis } from "../context/AnalysisContext";
+import { MODELS, INDICATORS, moransI, pearson, mean, tickInterval } from "../data/data";
 import { useLocale, useT } from "../i18n";
 
 export default function Spatial() {
-  const { model, setModel, indicator, setIndicator, selectedField, setSelectedField } = useAnalysis();
+  const { model, setModel, indicator, setIndicator, selectedField, setSelectedField, fields, dates, lastIdx, defaultDateIdx, getSeries, fieldById } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
-  const [dateIdx, setDateIdx] = useState(clampIdx(DEFAULT_DATE_IDX));
+
+  const clampLocalIdx = (i: number) => Math.max(0, Math.min(lastIdx, Math.round(Number.isFinite(i) ? i : 0)));
+  const monthAtLocal = (i: number) => dates[clampLocalIdx(i)]?.slice(0, 7) ?? "—";
+
+  const [dateIdx, setDateIdx] = useState(() => clampLocalIdx(defaultDateIdx));
   const [mode, setMode] = useState<"anomaly" | "indicator" | "lisa">("anomaly");
-  const safeIdx = clampIdx(dateIdx);
+  const safeIdx = clampLocalIdx(dateIdx);
+
+  useEffect(() => {
+    setDateIdx(defaultDateIdx);
+  }, [defaultDateIdx, lastIdx]);
 
   // Missing scores stay null — Moran's I skips them (complete-case) instead of
   // folding fabricated zeros into the statistic.
-  const values = useMemo(() => FIELDS.map(f => getSeries(f.id)[safeIdx]?.scores[model] ?? null), [model, safeIdx]);
+  const values = useMemo(() => fields.map(f => getSeries(f.id)[safeIdx]?.scores[model] ?? null), [fields, getSeries, model, safeIdx]);
   const weights = useMemo(() => {
-    const index = new Map(FIELDS.map((f, i) => [f.id, i]));
+    const index = new Map(fields.map((f, i) => [f.id, i]));
     const m = new Map<string, string[]>();
-    FIELDS.forEach((f, i) => {
+    fields.forEach((f, i) => {
       // `findIndex` used to produce "-1" for neighbour ids missing from FIELDS,
       // which then indexed `values[-1]` (silently NaN) inside Moran's I (BUG-09).
       m.set(String(i), f.neighbors.map(n => index.get(n)).filter((j): j is number => typeof j === "number").map(String));
     });
     return m;
-  }, []);
+  }, [fields]);
   const moran = moransI(values, weights);
 
   // Spatial correlation: field score vs indicator (field means)
   const fieldMeans = useMemo(
     () =>
-      FIELDS.map(f => {
+      fields.map(f => {
         const s = getSeries(f.id);
         const nbScores = f.neighbors.flatMap(n => getSeries(n).map(o => o.scores[model])).filter((v): v is number => typeof v === "number");
         return {
@@ -42,7 +50,7 @@ export default function Spatial() {
           nbScore: +mean(nbScores).toFixed(3),
         };
       }),
-    [model, indicator]
+    [fields, getSeries, model, indicator]
   );
   const spatialR = pearson(fieldMeans.map(d => d.score), fieldMeans.map(d => d.ind));
   const nbR = pearson(fieldMeans.map(d => d.score), fieldMeans.map(d => d.nbScore));
@@ -50,8 +58,8 @@ export default function Spatial() {
   // Variogram-like: correlation by neighbour distance proxy (grid distance)
   const variogram = useMemo(() => {
     const bins = [0, 1, 2, 3, 4, 5].map(d => ({ dist: d, pairs: [] as number[] }));
-    FIELDS.forEach((a, i) =>
-      FIELDS.forEach((b, j) => {
+    fields.forEach((a, i) =>
+      fields.forEach((b, j) => {
         if (j <= i) return;
         const vi = values[i], vj = values[j];
         if (typeof vi !== "number" || typeof vj !== "number") return;
@@ -60,12 +68,12 @@ export default function Spatial() {
       })
     );
     return bins.map(b => ({ dist: b.dist, semivar: b.pairs.length ? +(mean(b.pairs) / 2).toFixed(3) : 0, n: b.pairs.length }));
-  }, [values]);
+  }, [fields, values]);
 
   const field = fieldById(selectedField);
   const selfObs = getSeries(field.id)[safeIdx];
   const neighborRows = field.neighbors
-    .filter(nid => FIELDS.some(f => f.id === nid))
+    .filter(nid => fields.some(f => f.id === nid))
     .map(nid => {
       const nf = fieldById(nid);
       const o = getSeries(nid)[safeIdx];
@@ -75,19 +83,24 @@ export default function Spatial() {
   // Moran's I per month — computed once per model instead of on every render.
   const moranTrend = useMemo(
     () =>
-      DATES.map((d, i) => {
-        const vals = FIELDS.map(f => getSeries(f.id)[i]?.scores[model] ?? null);
+      dates.map((d, i) => {
+        const vals = fields.map(f => getSeries(f.id)[i]?.scores[model] ?? null);
         return { date: d.slice(0, 7), moran: +moransI(vals, weights).toFixed(3) };
       }),
-    [model, weights]
+    [dates, fields, getSeries, model, weights]
   );
 
-  if (!FIELDS.length) {
+  if (!fields.length) {
     return <EmptyState title={t("ui.noData")} desc={t("ui.noDataDesc")} />;
   }
 
   return (
     <div className="space-y-4">
+      {!dates.length && (
+        <div className="border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-[12px] text-amber-900 dark:text-amber-200">
+          {t("dataset.seriesAbsentNotice", { fields: fmt.integer(fields.length) })}
+        </div>
+      )}
       <div className="flex flex-wrap gap-3 items-end border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
         <div>
           <Label>{t("spatial.controls.model")}</Label>
@@ -118,8 +131,8 @@ export default function Spatial() {
           </Select>
         </div>
         <div className="flex-1 min-w-48">
-          <Label>{t("spatial.controls.date", { date: monthAt(safeIdx) })}</Label>
-          <input type="range" min={0} max={LAST_IDX} value={safeIdx} onChange={e => setDateIdx(+e.target.value)} aria-label={t("spatial.controls.date", { date: monthAt(safeIdx) })} className="w-full accent-teal-700" />
+          <Label>{t("spatial.controls.date", { date: monthAtLocal(safeIdx) })}</Label>
+          <input type="range" min={0} max={lastIdx} value={safeIdx} onChange={e => setDateIdx(+e.target.value)} aria-label={t("spatial.controls.date", { date: monthAtLocal(safeIdx) })} className="w-full accent-teal-700" disabled={!dates.length} />
         </div>
       </div>
 
@@ -129,9 +142,9 @@ export default function Spatial() {
           value={fmt.number(moran, 3)}
           sub={moran > 0.3 ? t("spatial.stat.moranStrong") : moran > 0.1 ? t("spatial.stat.moranModerate") : t("spatial.stat.moranWeak")}
         />
-        <Stat label={t("spatial.stat.correlation")} value={fmt.number(spatialR, 3)} sub={t("spatial.stat.correlationSub", { n: fmt.integer(FIELDS.length) })} />
+        <Stat label={t("spatial.stat.correlation")} value={fmt.number(spatialR, 3)} sub={t("spatial.stat.correlationSub", { n: fmt.integer(fields.length) })} />
         <Stat label={t("spatial.stat.neighbour")} value={fmt.number(nbR, 3)} sub={t("spatial.stat.neighbourSub")} />
-        <Stat label={t("spatial.stat.fields")} value={fmt.integer(FIELDS.length)} sub={t("spatial.stat.fieldsSub", { n: fmt.integer(FIELDS.length) })} />
+        <Stat label={t("spatial.stat.fields")} value={fmt.integer(fields.length)} sub={t("spatial.stat.fieldsSub", { n: fmt.integer(fields.length) })} />
       </div>
 
       <div className="grid grid-cols-12 gap-4">
@@ -208,7 +221,7 @@ export default function Spatial() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={moranTrend} margin={{ top: 5, right: 15, left: -15, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(DATES.length, 10)} />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(dates.length, 10)} />
                 <YAxis domain={[-0.5, 1]} tick={{ fontSize: 10 }} />
                 <Tooltip contentStyle={{ fontSize: 11 }} />
                 <Line type="monotone" dataKey="moran" stroke="#7c3aed" strokeWidth={2} dot={false} name={t("spatial.trend.seriesName")} />

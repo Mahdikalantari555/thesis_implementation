@@ -53,7 +53,7 @@
   const WX_VARS = ['temperature_2m_mean', 'precipitation_sum', 'relative_humidity_2m_mean',
                    'vpd_kpa', 'et0_fao_evapotranspiration', 'wind_speed_10m_max'];
 
-  let mode: 'pixel' | 'field' = 'pixel';
+  let mode: 'pixel' | 'patch' | 'field' = 'pixel';
   let configured = true;
   let scenes: any[] = [];
   let allAnomalies: any[] = [];
@@ -78,12 +78,30 @@
   let includeWeather = true;
   let includeDetection = true;
 
-  // Cycle extraction & QA ablation
+  // Cycle extraction & QA ablation & persistent summary
   let cycleCrop: 'sugarcane' | 'wheat' | 'rice' = 'sugarcane';
   let cyclesRes: any = null;
   let cyclesLoading = false;
   let ablationRes: any = null;
   let ablationLoading = false;
+  let persistentRes: any = null;
+  let persistentLoading = false;
+
+  // Multi-pixel patch batch selection & stratified blind sampling queue
+  type SelectedPixel = {
+    lon: number;
+    lat: number;
+    pixel_row?: number | null;
+    pixel_col?: number | null;
+    field_id?: string | null;
+  };
+  let selectedPixels: SelectedPixel[] = [];
+  let batchMsg = '';
+  let batchSubmitting = false;
+  let queueOpen = false;
+  let queueLoading = false;
+  let queueCandidates: any[] = [];
+  let queueError = '';
 
   // annotation form (legacy + two-axis)
   let taxonomy: any = {
@@ -172,7 +190,7 @@
   }
 
   async function loadField(fieldId: string) {
-    loading = true; error = ''; ablationRes = null;
+    loading = true; error = ''; ablationRes = null; persistentRes = null;
     try {
       hist = await api.fieldHistory({
         field_id: fieldId, variables: ALL_VARS.join(','),
@@ -182,7 +200,10 @@
         qa_mode: qaMode
       });
       form.dateStart = form.dateEnd = latestInSceneDate(hist) || '';
-      await loadCycles(fieldId);
+      await Promise.all([
+        loadCycles(fieldId),
+        blind ? Promise.resolve() : loadPersistentField(fieldId)
+      ]);
     } catch (e: any) {
       hist = null; error = e.message;
     } finally { loading = false; }
@@ -195,6 +216,88 @@
     } catch {
       cyclesRes = null;
     } finally { cyclesLoading = false; }
+  }
+
+  async function loadPersistentField(fieldId: string) {
+    persistentLoading = true;
+    try {
+      persistentRes = await api.fieldPersistentAnomalies(fieldId, { qa_mode: qaMode, crop_type: cycleCrop });
+    } catch {
+      persistentRes = null;
+    } finally { persistentLoading = false; }
+  }
+
+  async function loadSamplingQueue() {
+    queueLoading = true; queueError = '';
+    try {
+      const res = await api.samplingQueue({
+        n: 24,
+        blind,
+        qa_mode: qaMode,
+        crop_type: cycleCrop
+      });
+      queueCandidates = res?.candidates || [];
+    } catch (e: any) {
+      queueCandidates = [];
+      queueError = e.message;
+    } finally { queueLoading = false; }
+  }
+
+  function addPixelToBatch(pt: SelectedPixel) {
+    const dup = selectedPixels.some(
+      (p) => Math.abs(p.lon - pt.lon) < 1e-6 && Math.abs(p.lat - pt.lat) < 1e-6
+    );
+    if (!dup) selectedPixels = [...selectedPixels, pt];
+    batchMsg = '';
+  }
+
+  function removeBatchPixel(idx: number) {
+    selectedPixels = selectedPixels.filter((_, i) => i !== idx);
+  }
+
+  async function submitBatchAnnotations() {
+    if (!selectedPixels.length) { batchMsg = msg('expert.selectFirst'); return; }
+    batchSubmitting = true; batchMsg = '';
+    const payload: Record<string, any> = {
+      pixels: selectedPixels.map((p) => ({
+        lon: p.lon,
+        lat: p.lat,
+        pixel_row: p.pixel_row ?? undefined,
+        pixel_col: p.pixel_col ?? undefined,
+        field_id: p.field_id ?? (selectedField || undefined)
+      })),
+      label: form.label,
+      annotator: form.annotator || 'anonymous',
+      confidence: form.confidence,
+      blind_review: blind,
+      notes: form.notes || undefined
+    };
+    if (form.cause) payload.cause = form.cause;
+    if (form.observed_status) payload.observed_status = form.observed_status;
+    if (form.agronomic_interpretation) payload.agronomic_interpretation = form.agronomic_interpretation;
+    if (form.evidence_source) payload.evidence_source = form.evidence_source;
+    if (form.scope === 'single') {
+      payload.date_start = form.dateStart || date || undefined;
+      payload.date_end = form.dateStart || date || undefined;
+    } else if (form.scope === 'interval') {
+      payload.date_start = form.dateStart || undefined;
+      payload.date_end = form.dateEnd || undefined;
+    }
+    try {
+      const res = await api.createAnnotationBatch(payload);
+      batchMsg = msg('expert.batchAnnotationSaved', { count: res.count ?? res.created?.length ?? selectedPixels.length });
+      selectedPixels = [];
+      if (hist) await reload();
+    } catch (e: any) {
+      batchMsg = msg('expert.annotationFailed', { error: e.message });
+    } finally { batchSubmitting = false; }
+  }
+
+  function stratumLabel(s: string): string {
+    if (s === 'high_anomaly') return msg('expert.stratumHigh');
+    if (s === 'model_disagreement') return msg('expert.stratumDisagreement');
+    if (s === 'moderate_candidate') return msg('expert.stratumModerate');
+    return msg('expert.stratumControl');
   }
 
   async function triggerQaAblation() {
@@ -225,6 +328,11 @@
   }
 
   function onMapInspect(ev: CustomEvent) {
+    if (mode === 'pixel') loadPixel(ev.detail.lon, ev.detail.lat);
+    else if (mode === 'patch') addPixelToBatch({ lon: ev.detail.lon, lat: ev.detail.lat, field_id: selectedField });
+  }
+  function onAddBatchPixel(ev: CustomEvent) {
+    addPixelToBatch({ lon: ev.detail.lon, lat: ev.detail.lat, field_id: selectedField });
     if (mode === 'pixel') loadPixel(ev.detail.lon, ev.detail.lat);
   }
   function onSelectField(ev: CustomEvent) {
@@ -415,6 +523,8 @@
     <div class="flex rounded-md overflow-hidden border border-border">
       <button class="px-3 py-1.5 text-xs {mode === 'pixel' ? 'bg-accent/20 text-accent' : 'bg-panel text-dim'}"
               on:click={() => (mode = 'pixel')}>{$t('expert.pixelMode')}</button>
+      <button class="px-3 py-1.5 text-xs {mode === 'patch' ? 'bg-accent/20 text-accent' : 'bg-panel text-dim'}"
+              on:click={() => (mode = 'patch')}>{$t('expert.patchMode')}</button>
       <button class="px-3 py-1.5 text-xs {mode === 'field' ? 'bg-accent/20 text-accent' : 'bg-panel text-dim'}"
               on:click={() => (mode = 'field')}>{$t('expert.fieldMode')}</button>
     </div>
@@ -428,7 +538,7 @@
       {#each QA_MODES as qm}<option value={qm}>{$t(`qaModes.${qm}`)}</option>{/each}
     </select>
     <label class="text-xs flex items-center gap-1 {blind ? 'text-accent font-medium' : 'text-dim'}">
-      <input type="checkbox" bind:checked={blind} on:change={reload} /> {$t('expert.blindMode')}
+      <input type="checkbox" bind:checked={blind} on:change={() => { reload(); if (queueOpen) loadSamplingQueue(); }} /> {$t('expert.blindMode')}
     </label>
     <label class="text-xs text-dim flex items-center gap-1">
       <input type="checkbox" bind:checked={includeWeather} on:change={reload} /> {$t('expert.weather')}
@@ -439,7 +549,7 @@
       </label>
     {/if}
     <span class="text-[11px] text-dim">
-      {mode === 'pixel' ? $t('expert.pixelHint') : $t('expert.fieldHint')}
+      {mode === 'pixel' ? $t('expert.pixelHint') : mode === 'patch' ? $t('expert.patchHint') : $t('expert.fieldHint')}
     </span>
   </div>
 
@@ -456,7 +566,10 @@
       <MapView
         {date} {layer} {qaMode} {fieldsGeo} {sceneBounds} {mapLocale}
         selectedField={selectedField}
+        batchMode={mode === 'patch'}
+        selectedPixels={selectedPixels}
         on:inspect={onMapInspect}
+        on:addBatchPixel={onAddBatchPixel}
         on:selectField={onSelectField}
       />
       {#if boundsNotice}
@@ -517,6 +630,103 @@
             </tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Stratified blind labeling queue & multi-pixel batch box -->
+      <section class="panel p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="font-semibold text-sm">{$t('expert.samplingQueueTitle')}</div>
+            <div class="text-[11px] text-dim">{$t('expert.samplingQueueGuidance')}</div>
+          </div>
+          <button
+            class="btn-ghost text-xs"
+            on:click={() => { queueOpen = !queueOpen; if (queueOpen && !queueCandidates.length) loadSamplingQueue(); }}
+          >
+            {queueCandidates.length ? $t('expert.refreshSamplingQueue') : $t('expert.loadSamplingQueue')}
+          </button>
+        </div>
+        {#if queueOpen}
+          {#if queueLoading}
+            <div class="text-xs text-dim animate-pulse">{$t('common.loadingShort')}</div>
+          {:else if queueError}
+            <div class="text-xs text-warn">{queueError}</div>
+          {:else if !queueCandidates.length}
+            <div class="text-xs text-dim">{$t('expert.samplingQueueEmpty')}</div>
+          {:else}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto">
+              {#each queueCandidates as cand}
+                <div class="border border-border rounded px-2 py-1.5 text-[11px] flex items-center justify-between gap-2">
+                  <div class="min-w-0 font-mono">
+                    <div class="truncate">
+                      <span class="text-accent">{cand.date}</span> · {cand.field_id || '—'} · τ={fmt(cand.tau, 2)}
+                    </div>
+                    <div class="text-[10px] text-dim">
+                      {stratumLabel(cand.stratum)} · {cand.row}/{cand.col}
+                    </div>
+                  </div>
+                  <div class="flex shrink-0 gap-1">
+                    <button
+                      class="btn-ghost text-[10px] px-1.5 py-0.5"
+                      on:click={() => {
+                        date = cand.date;
+                        mode = 'pixel';
+                        loadPixel(cand.lon, cand.lat);
+                      }}
+                    >{$t('expert.inspectCandidate')}</button>
+                    <button
+                      class="btn-ghost text-[10px] px-1.5 py-0.5"
+                      on:click={() => addPixelToBatch({
+                        lon: cand.lon, lat: cand.lat,
+                        pixel_row: cand.row, pixel_col: cand.col,
+                        field_id: cand.field_id
+                      })}
+                    >{$t('expert.addToBatch')}</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        {/if}
+
+        {#if selectedPixels.length > 0}
+          <div class="border-t border-border pt-2 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-xs font-medium text-accent">
+                {$t('expert.selectedPixelsCount', { count: selectedPixels.length })}
+              </span>
+              <button class="btn-ghost text-[11px]" on:click={() => (selectedPixels = [])}>
+                {$t('expert.clearSelectedPixels')}
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+              {#each selectedPixels as px, idx}
+                <span class="chip border border-border text-[10px] font-mono flex items-center gap-1" dir="ltr">
+                  {px.lon.toFixed(4)},{px.lat.toFixed(4)}
+                  <button
+                    class="text-warn hover:underline"
+                    aria-label={$t('expert.removePixel')}
+                    on:click={() => removeBatchPixel(idx)}
+                  >×</button>
+                </span>
+              {/each}
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+              <select class="input text-xs py-1" bind:value={form.label}>
+                {#each taxonomy.labels as l}<option value={l}>{$t(dynamicKey(labelKey(l)))}</option>{/each}
+              </select>
+              <select class="input text-xs py-1" bind:value={form.cause}>
+                <option value="">{$t('expert.causeOptional')}</option>
+                {#each taxonomy.causes as c}<option value={c}>{c.replace(/_/g, ' ')}</option>{/each}
+              </select>
+              <input class="input text-xs py-1 w-24" placeholder={$t('expert.annotatorId')} bind:value={form.annotator} />
+              <button class="btn text-xs" on:click={submitBatchAnnotations} disabled={batchSubmitting}>
+                {$t('expert.submitBatchAnnotation', { count: selectedPixels.length })}
+              </button>
+            </div>
+            {#if batchMsg}<div class="text-[11px] text-dim">{batchMsg}</div>{/if}
+          </div>
+        {/if}
       </section>
       {#if loading}<div class="text-xs text-dim animate-pulse">{$t('expert.loadingTimeline')}</div>{/if}
 
@@ -889,6 +1099,36 @@
                   {$t('expert.trackedRegions', { count: hist.tracklets.length })}
                 </div>
               {/if}
+
+              <div class="border-t border-border/60 mt-2.5 pt-2">
+                <div class="text-[10px] uppercase tracking-wider text-dim mb-1.5">
+                  {$t('expert.persistentSummaryTitle')}
+                </div>
+                {#if persistentLoading}
+                  <div class="text-[11px] text-dim animate-pulse">{$t('common.loadingShort')}</div>
+                {:else if persistentRes?.summary}
+                  <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] font-mono">
+                    <div class="border border-border rounded p-1.5">
+                      <div class="text-dim">{$t('expert.persistentRate')}</div>
+                      <div class="font-semibold">{fmt((persistentRes.summary.persistent_anomaly_rate ?? 0) * 100, 1)}%</div>
+                    </div>
+                    <div class="border border-border rounded p-1.5">
+                      <div class="text-dim">{$t('expert.persistentMaxStreak')}</div>
+                      <div class="font-semibold">{persistentRes.summary.max_consecutive_flagged ?? 0}</div>
+                    </div>
+                    <div class="border border-border rounded p-1.5">
+                      <div class="text-dim">{$t('expert.persistentScoreMean')}</div>
+                      <div class="font-semibold">{fmt(persistentRes.summary.mean_ensemble_score, 3)}</div>
+                    </div>
+                    <div class="border border-border rounded p-1.5">
+                      <div class="text-dim">{$t('expert.persistentPixelHotspots')}</div>
+                      <div class="font-semibold">{persistentRes.summary.persistent_hotspot_pixel_count ?? 0}</div>
+                    </div>
+                  </div>
+                {:else}
+                  <div class="text-[11px] text-dim">{$t('expert.persistentUnavailable')}</div>
+                {/if}
+              </div>
             {/if}
           </div>
         {/if}

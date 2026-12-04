@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { FIELDS, getSeries, clampIdx, KHUZESTAN_CENTROID, type ModelId, type IndicatorId } from "../data/data";
+import { KHUZESTAN_CENTROID, type ModelId, type IndicatorId } from "../data/data";
 import { useAnalysis } from "../context/AnalysisContext";
 import { useT } from "../i18n";
 import { anomalyColor } from "./ui";
@@ -43,7 +43,7 @@ export default function MapView({ colorMode, model, indicator, dateIdx, opacity,
   const layerRef = useRef<L.LayerGroup | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const rasterRef = useRef<L.TileLayer | null>(null);
-  const { selectedField, toggleField, dark } = useAnalysis();
+  const { selectedField, toggleField, dark, fields, getSeries, lastIdx } = useAnalysis();
   const t = useT();
 
   /**
@@ -113,25 +113,30 @@ export default function MapView({ colorMode, model, indicator, dateIdx, opacity,
     rasterRef.current?.setOpacity(rasterOpacity);
   }, [rasterOpacity]);
 
+  /** Auto-fit bounds whenever the active field registry changes (e.g., GeoJSON load). */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fields.length) return;
+    const pts = fields.flatMap(f => (f.polygon.length ? f.polygon : [f.centroid]));
+    if (pts.length) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], maxZoom: 13 });
+    }
+  }, [fields]);
+
   /** Field polygons — redrawn when a control changes, never when the theme does. */
   useEffect(() => {
     const layer = layerRef.current;
     if (!layer) return;
     layer.clearLayers();
-    // "Hide field boundaries" removes only this layer; the basemap and the
-    // raster overlay stay exactly as they were (task 6.1).
     if (!showFields) return;
-    const idx = clampIdx(dateIdx);
+    const idx = Math.max(0, Math.min(lastIdx, Math.round(Number.isFinite(dateIdx) ? dateIdx : 0)));
     const scoreLabel = t("map.tooltip.score");
     const haLabel = t("map.tooltip.ha");
 
-    FIELDS.forEach(f => {
+    fields.forEach(f => {
       const series = getSeries(f.id);
       const obs = series[idx];
-      // A field without a series still renders, but is greyed out and says so.
       let fill = "#94a3b8";
-      // Registry text may be genuinely absent (null) — the tooltip shows "—"
-      // instead of the string "null".
       const areaTxt = f.areaHa != null ? `${f.areaHa} ${haLabel}` : `— ${haLabel}`;
       let tooltip = `<b>${f.code}</b> · ${f.name || f.code}<br/>${areaTxt} · ${f.municipality || "—"}`;
       if (obs) {
@@ -158,9 +163,6 @@ export default function MapView({ colorMode, model, indicator, dateIdx, opacity,
       const poly = L.polygon(f.polygon, {
         color: isSel ? "#0f172a" : "#ffffff",
         weight: isSel ? 2.5 : 1.2,
-        // Stroke opacity follows the same slider as the fill so 0 truly hides
-        // the layer (the old hard-coded full-opacity stroke kept white outlines
-        // visible at 0) — task 6.2.
         opacity,
         fillColor: fill,
         fillOpacity: opacity * (isSel ? 1 : 0.82),
@@ -171,7 +173,7 @@ export default function MapView({ colorMode, model, indicator, dateIdx, opacity,
         L.circleMarker(f.centroid, { radius: 5, color: "#0f172a", fillColor: "#fff", fillOpacity: 1, weight: 2 }).addTo(layer);
       }
     });
-  }, [colorMode, model, indicator, dateIdx, opacity, showFields, selectedField, toggleField, t]);
+  }, [colorMode, model, indicator, dateIdx, opacity, showFields, selectedField, toggleField, t, fields, getSeries, lastIdx]);
 
   return <div ref={ref} dir="ltr" style={{ height, width: "100%", zIndex: 0 }} className="bg-slate-100 dark:bg-slate-800" />;
 }

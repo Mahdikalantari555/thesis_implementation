@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from "recharts";
 import MapView from "../components/MapView";
 import { Panel, Badge, Label, Select, PipelineDataBadge, EmptyState, anomalyColor, fmtObs, ProvenanceChip, ProvenanceSummary, LegacyPayloadNotice, StressFlagChip, SplitTagChip } from "../components/ui";
-import { useAnalysis, DEFAULT_DATE_IDX } from "../context/AnalysisContext";
-import { FIELDS, MODELS, INDICATORS, getSeries, fieldById, DATES, LAST_IDX, ANOMALY_THRESHOLD, mean, COVERAGE, dateAt, clampIdx, isLegacyPayload, tickInterval, ladderRungFor } from "../data/data";
+import { useAnalysis } from "../context/AnalysisContext";
+import { MODELS, INDICATORS, ANOMALY_THRESHOLD, mean, isLegacyPayload, tickInterval, ladderRungFor } from "../data/data";
 import { useLocale, useT } from "../i18n";
 import scenesIndexData from "../data/scenes_index.json";
 import { Eye, EyeOff, Search, GitCompareArrows } from "lucide-react";
@@ -23,28 +23,54 @@ interface SceneEntry {
 const SCENES = (scenesIndexData as { scenes: SceneEntry[] }).scenes;
 
 export default function MapExplorer() {
-  const { selectedField, selectedFields, toggleField, model, setModel, indicator, setIndicator, range, setView } = useAnalysis();
+  const {
+    selectedField,
+    selectedFields,
+    toggleField,
+    model,
+    setModel,
+    indicator,
+    setIndicator,
+    range,
+    setView,
+    fields,
+    dates,
+    lastIdx,
+    defaultDateIdx,
+    coverage,
+    getSeries,
+    fieldById,
+    datasetMode,
+  } = useAnalysis();
   const t = useT();
   const { fmt } = useLocale();
 
+  const clampLocalIdx = (i: number) => Math.max(0, Math.min(lastIdx, Math.round(Number.isFinite(i) ? i : 0)));
+  const dateAtLocal = (i: number) => dates[clampLocalIdx(i)] ?? "—";
+
   const [colorMode, setColorMode] = useState<"anomaly" | "indicator" | "health" | "lisa">("anomaly");
-  const [dateIdx, setDateIdx] = useState(clampIdx(DEFAULT_DATE_IDX));
+  const [dateIdx, setDateIdx] = useState(() => clampLocalIdx(defaultDateIdx));
   const [opacity, setOpacity] = useState(0.85);
   const [showFields, setShowFields] = useState(true);
   const [query, setQuery] = useState("");
-  const [compareIdx, setCompareIdx] = useState(clampIdx(DEFAULT_DATE_IDX - 12 >= 0 ? DEFAULT_DATE_IDX - 12 : 0));
+  const [compareIdx, setCompareIdx] = useState(() => clampLocalIdx(defaultDateIdx - 12 >= 0 ? defaultDateIdx - 12 : 0));
   const [showCompare, setShowCompare] = useState(false);
   const [rasterLayer, setRasterLayer] = useState<"rgb" | "ndvi">("rgb");
   const [rasterOpacity, setRasterOpacity] = useState(0.7);
 
+  useEffect(() => {
+    setDateIdx(defaultDateIdx);
+    setCompareIdx(Math.max(0, defaultDateIdx - 12));
+  }, [defaultDateIdx, lastIdx]);
+
   const field = fieldById(selectedField);
   const series = getSeries(selectedField);
-  const safeDateIdx = clampIdx(dateIdx);
-  const safeCompareIdx = clampIdx(compareIdx);
+  const safeDateIdx = clampLocalIdx(dateIdx);
+  const safeCompareIdx = clampLocalIdx(compareIdx);
   const obs = series[safeDateIdx];
   // Validation-ladder rung of the main checkpoint backing the stress flag
   // (per-field payload value; null without a checkpoint — never claimed).
-  const ladderRung = ladderRungFor(selectedField);
+  const ladderRung = datasetMode === "legacy_fallback" ? ladderRungFor(selectedField) : null;
 
   // One date control drives both layers: the observation-date slider selects
   // the field series point, and the raster overlay shows that observation's
@@ -73,24 +99,29 @@ export default function MapExplorer() {
   }));
 
   const filtered = useMemo(
-    () => FIELDS.filter(f => `${f.code} ${f.name} ${f.municipality} ${f.farm}`.toLowerCase().includes(query.toLowerCase())),
-    [query]
+    () => fields.filter(f => `${f.code} ${f.name} ${f.municipality} ${f.farm}`.toLowerCase().includes(query.toLowerCase())),
+    [fields, query]
   );
   const selectedStats = useMemo(() => {
     const vals = selectedFields.map(fid => getSeries(fid)[safeDateIdx]?.scores[model]).filter((v): v is number => typeof v === "number");
     if (!vals.length) return { mean: NaN, max: NaN, min: NaN };
     return { mean: mean(vals), max: Math.max(...vals), min: Math.min(...vals) };
-  }, [selectedFields, safeDateIdx, model]);
+  }, [selectedFields, safeDateIdx, model, getSeries]);
 
-  if (!FIELDS.length || !series.length) {
+  if (!fields.length) {
     return <EmptyState title={t("ui.noData")} desc={t("ui.noDataDesc")} />;
   }
 
   return (
     <div className="grid grid-cols-12 gap-4">
+      {!dates.length && (
+        <div className="col-span-12 border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-[12px] text-amber-900 dark:text-amber-200">
+          {t("dataset.seriesAbsentNotice", { fields: fmt.integer(fields.length) })}
+        </div>
+      )}
       {/* Left controls */}
       <div className="col-span-12 lg:col-span-3 space-y-4">
-        {isLegacyPayload && <LegacyPayloadNotice />}
+        {datasetMode === "legacy_fallback" && isLegacyPayload && <LegacyPayloadNotice />}
         <Panel title={t("map.layer.title")}>
           <div className="space-y-3">
             <div>
@@ -143,15 +174,15 @@ export default function MapExplorer() {
             <div className="text-[10px] text-slate-400">{t("map.layer.rasterNote")}</div>
             <div>
               <Label>
-                {t("map.layer.observationDate", { date: dateAt(safeDateIdx) })} {obs?.missing && <span className="text-orange-600">{t("field.missing")}</span>}
+                {t("map.layer.observationDate", { date: dateAtLocal(safeDateIdx) })} {obs?.missing && <span className="text-orange-600">{t("field.missing")}</span>}
               </Label>
               {/* Slider bounds are derived from the shared date axis (BUG-01).
                   This single slider drives both the field series and the raster
                   overlay (task 6.3). */}
-              <input type="range" min={0} max={LAST_IDX} value={safeDateIdx} onChange={e => setDateIdx(+e.target.value)} aria-label={t("map.layer.rangeStart")} className="w-full accent-teal-700" />
+              <input type="range" min={0} max={lastIdx} value={safeDateIdx} onChange={e => setDateIdx(+e.target.value)} aria-label={t("map.layer.rangeStart")} className="w-full accent-teal-700" disabled={!dates.length} />
               <div className="flex justify-between text-[10px] text-slate-400">
-                <span>{COVERAGE.first}</span>
-                <span>{COVERAGE.last}</span>
+                <span>{coverage.first}</span>
+                <span>{coverage.last}</span>
               </div>
             </div>
             <div>
@@ -173,8 +204,8 @@ export default function MapExplorer() {
             </button>
             {showCompare && (
               <div>
-                <Label>{t("map.layer.comparisonDate", { date: dateAt(safeCompareIdx) })}</Label>
-                <input type="range" min={0} max={LAST_IDX} value={safeCompareIdx} onChange={e => setCompareIdx(+e.target.value)} aria-label={t("map.layer.comparisonDate", { date: dateAt(safeCompareIdx) })} className="w-full accent-orange-600" />
+                <Label>{t("map.layer.comparisonDate", { date: dateAtLocal(safeCompareIdx) })}</Label>
+                <input type="range" min={0} max={lastIdx} value={safeCompareIdx} onChange={e => setCompareIdx(+e.target.value)} aria-label={t("map.layer.comparisonDate", { date: dateAtLocal(safeCompareIdx) })} className="w-full accent-orange-600" disabled={!dates.length} />
               </div>
             )}
           </div>
@@ -262,8 +293,8 @@ export default function MapExplorer() {
       {/* Map */}
       <div className="col-span-12 lg:col-span-6 space-y-4">
         <Panel
-          title={t("map.canvas.title", { date: dateAt(safeDateIdx) })}
-          subtitle={t("map.canvas.subtitle", { fields: fmt.integer(FIELDS.length), selected: fmt.integer(selectedFields.length) })}
+          title={t("map.canvas.title", { date: dateAtLocal(safeDateIdx) })}
+          subtitle={t("map.canvas.subtitle", { fields: fmt.integer(fields.length), selected: fmt.integer(selectedFields.length) })}
           pad={false}
           right={<PipelineDataBadge />}
         >
@@ -274,14 +305,14 @@ export default function MapExplorer() {
             <MapView colorMode={colorMode} model={model} indicator={indicator} dateIdx={safeDateIdx} opacity={opacity} showFields={showFields} rasterDate={rasterDate} rasterLayer={rasterLayerActive} rasterOpacity={rasterOpacity} height="520px" />
             <div className="absolute top-3 start-3 z-[500] bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 px-3 py-2 text-[11px] shadow-sm">
               <div className="font-semibold">
-                {t(`model.${model}.name`)} · {dateAt(safeDateIdx)}
+                {t(`model.${model}.name`)} · {dateAtLocal(safeDateIdx)}
               </div>
               <div className="text-slate-500">{t("map.canvas.selectionMean", { mean: fmt.number(selectedStats.mean, 3), max: fmt.number(selectedStats.max, 3) })}</div>
             </div>
           </div>
         </Panel>
         {showCompare && (
-          <Panel title={t("map.compare.title")} subtitle={t("map.compare.subtitle", { left: dateAt(safeCompareIdx), right: dateAt(safeDateIdx) })} pad={false}>
+          <Panel title={t("map.compare.title")} subtitle={t("map.compare.subtitle", { left: dateAtLocal(safeCompareIdx), right: dateAtLocal(safeDateIdx) })} pad={false}>
             <div className="grid grid-cols-2 gap-px bg-slate-200 dark:bg-slate-800">
               <div className="h-64">
                 <MapView colorMode={colorMode} model={model} indicator={indicator} dateIdx={safeCompareIdx} opacity={opacity} height="256px" />
@@ -290,7 +321,7 @@ export default function MapExplorer() {
                 <MapView colorMode={colorMode} model={model} indicator={indicator} dateIdx={safeDateIdx} opacity={opacity} height="256px" />
               </div>
             </div>
-            <div className="p-3 text-[11px] text-slate-500">{t("map.compare.caption", { left: dateAt(safeCompareIdx), right: dateAt(safeDateIdx) })}</div>
+            <div className="p-3 text-[11px] text-slate-500">{t("map.compare.caption", { left: dateAtLocal(safeCompareIdx), right: dateAtLocal(safeDateIdx) })}</div>
           </Panel>
         )}
       </div>
@@ -390,7 +421,7 @@ export default function MapExplorer() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 5, right: 8, left: -18, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(DATES.length, 6)} />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} interval={tickInterval(dates.length, 6)} />
                 <YAxis domain={[0, 1]} tick={{ fontSize: 9 }} />
                 <Tooltip contentStyle={{ fontSize: 11 }} />
                 <ReferenceLine y={ANOMALY_THRESHOLD} stroke="#ea580c" strokeDasharray="4 3" />
@@ -410,7 +441,7 @@ export default function MapExplorer() {
             ))}
           </div>
           <div className="mt-3 text-[11px] text-slate-500">
-            {t("map.selection.rangeNote", { from: DATES[range[0]]?.slice(0, 7) ?? "—", to: DATES[range[1]]?.slice(0, 7) ?? "—" })}
+            {t("map.selection.rangeNote", { from: dates[range[0]]?.slice(0, 7) ?? "—", to: dates[range[1]]?.slice(0, 7) ?? "—" })}
           </div>
           <div className="mt-2 flex gap-2">
             <button onClick={() => setView("spatial")} className="flex-1 h-7 border border-slate-300 dark:border-slate-700 text-[11px]">
