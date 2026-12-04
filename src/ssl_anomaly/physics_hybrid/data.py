@@ -288,13 +288,14 @@ def _align_cycles_to_panel(
         fi = field_to_idx[fid]
         ts = int(row.t_start)
         te = int(row.t_end)
-        if ts < 0 or ts >= len(archive_dates) or te <= ts:
+        # t_start/t_end are day offsets since BASE_DATE (2013-03-30), NOT indices into archive_dates.
+        # The old code indexed archive_dates[ts] (length ~537), which discarded every cycle whose
+        # day-offset exceeded the admitted-date count (~87% of cycles, anything after late 2014).
+        s_date = ORIGIN + np.timedelta64(ts, "D")
+        e_date = ORIGIN + np.timedelta64(te, "D")
+        if s_date >= e_date:
             continue
-        s_date = archive_dates[ts]
-        e_date = archive_dates[min(te, len(archive_dates) - 1)]
-        mask = (admitted_dates >= s_date) & (
-            admitted_dates < archive_dates[te] if te < len(archive_dates) else admitted_dates <= e_date
-        )
+        mask = (admitted_dates >= s_date) & (admitted_dates < e_date)
         acq_idx = np.flatnonzero(mask).astype(np.int64)
         if acq_idx.size == 0:
             continue

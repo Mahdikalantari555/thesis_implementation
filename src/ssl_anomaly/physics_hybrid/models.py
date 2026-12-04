@@ -51,8 +51,8 @@ class PhysicsLossWeights:
     lambda_bounds: float = 0.50
     gdd_veg_min: float = 250.0  # °C·d start of active vegetative canopy expansion
     gdd_veg_max: float = 1450.0  # °C·d end of Grand Growth monotonicity gate (zero in maturation!)
-    tol_veg_drop_per_day: float = 0.0020  # allow minor sensor/BRDF jitter (~0.032 over 16d)
-    max_rate_per_day: float = 0.0250  # d^-1 upper plausible NDVI rate before smoothness penalty
+    tol_veg_drop_per_step: float = 0.032  # max NDVI drop per 16-d acquisition step in vegetative window
+    max_rate_per_step: float = 0.10  # max |NDVI change| per 16-d acquisition step (smoothness gate)
     ndvi_min_bound: float = -0.10
     ndvi_max_bound: float = 0.95
 
@@ -162,11 +162,12 @@ def _build_raw_arrays(
     if T_n > 1:
         delta_days_acq[:, 1:] = np.diff(acq_days)[None, :]
 
-    # Strictly causal carry-forward of last observed optical state within the same cycle
-    prev_ndvi = np.full((F_n, T_n), target_med, dtype=np.float32)
-    prev_savi = np.full((F_n, T_n), 0.84 * target_med, dtype=np.float32)
-    prev_ndmi = np.full((F_n, T_n), 0.50 * target_med - 0.08, dtype=np.float32)
-    prev_res = np.zeros((F_n, T_n), dtype=np.float32)
+    # Strictly causal timing metadata only.  Yesterday's observed NDVI/SAVI/NDMI are NOT
+    # carried forward into step t: during a multi-week stress event the already-damaged
+    # optical state would become the model's own "previous" observation, causing
+    # self-adaptation (the anomaly score collapses while the crop stays sick).  The
+    # healthy-growth expectation is provided by phys_prior_col (NDVI_rue from weather +
+    # cycle start), so Branch B predicts from weather + physics, not from stressed NDVI.
     days_since_prev = np.full((F_n, T_n), 32.0, dtype=np.float32)
     has_prev = np.zeros((F_n, T_n), dtype=np.float32)
 
@@ -178,11 +179,6 @@ def _build_raw_arrays(
         for ti in range(T_n):
             cur_cid = int(cyc_id[fi, ti])
             if last_t >= 0 and cur_cid == last_cid and cur_cid >= 0:
-                prev_ndvi[fi, ti] = float(ndvi[fi, last_t])
-                prev_savi[fi, ti] = float(savi[fi, last_t])
-                prev_ndmi[fi, ti] = float(ndmi[fi, last_t])
-                if use_physics_prior:
-                    prev_res[fi, ti] = float(ndvi[fi, last_t] - ndvi_rue[fi, last_t])
                 days_since_prev[fi, ti] = float(acq_days[ti] - acq_days[last_t])
                 has_prev[fi, ti] = 1.0
             if obs_mask[fi, ti]:
@@ -190,16 +186,14 @@ def _build_raw_arrays(
                 last_cid = cur_cid
 
     # For E2 (pure data-driven), zero out physics-model outputs so E2 relies purely on
-    # meteorology + calendar + optical history (fair test of Branch A physical structure!).
+    # meteorology + calendar (fair test of Branch A physical structure!).
     phys_prior_col = ndvi_rue if use_physics_prior else np.full_like(ndvi_rue, target_med)
     gdd_col = gdd_c if use_physics_prior else np.zeros_like(gdd_c)
     apar_col = apar_c if use_physics_prior else np.zeros_like(apar_c)
-    prev_res_col = prev_res if use_physics_prior else np.zeros_like(prev_res)
 
-    # 15-channel causal step vector:
+    # 12-channel causal step vector (no stressed optical carry-forward):
     # [0:gdd_col, 1:apar_col, 2:dgdd, 3:par16, 4:prec14, 5:vpd14, 6:phys_prior_col,
-    #  7:sin_doy, 8:cos_doy, 9:prev_ndvi, 10:prev_savi, 11:prev_ndmi, 12:prev_res_col,
-    #  13:days_since_prev, 14:censored_flag, 15:has_prev_flag] -> 16 channels
+    #  7:sin_doy, 8:cos_doy, 9:days_since_prev, 10:censored_flag, 11:has_prev_flag]
     step_features = np.stack(
         [
             gdd_col,
@@ -211,10 +205,6 @@ def _build_raw_arrays(
             phys_prior_col,
             sin_doy,
             cos_doy,
-            prev_ndvi,
-            prev_savi,
-            prev_ndmi,
-            prev_res_col,
             days_since_prev,
             cens,
             has_prev,
@@ -261,8 +251,8 @@ def prepare_sequence_inputs(
         target_med=norm.target_median,
     )
     sf_norm = norm.transform(raw["step_features"])
-    # Exogenous current-step context = channels 0..8 + channel 14 (censored flag) -> 10 channels
-    exog = np.concatenate([sf_norm[:, :, :9], sf_norm[:, :, 14:15]], axis=-1)
+    # Exogenous current-step context = channels 0..8 + channel 10 (censored flag) -> 10 channels
+    exog = np.concatenate([sf_norm[:, :, :9], sf_norm[:, :, 10:11]], axis=-1)
     return PreparedSequenceInputs(
         step_features=sf_norm,
         tok_optical=raw["tok_optical"],
@@ -279,7 +269,7 @@ def prepare_sequence_inputs(
 class CausalResidualGRU(nn.Module):
     """Unidirectional causal GRU predicting residual over ``prior_baseline`` at step ``t``."""
 
-    def __init__(self, d_in: int = 16, d_model: int = 32, dropout: float = 0.05) -> None:
+    def __init__(self, d_in: int = 12, d_model: int = 32, dropout: float = 0.05) -> None:
         super().__init__()
         self.d_in = d_in
         self.d_model = d_model
@@ -412,11 +402,12 @@ def compute_physics_guided_loss(
     high_viol = F.relu(pred_ndvi - weights.ndvi_max_bound) ** 2
     loss_bounds = (low_viol + high_viol).mean()
 
-    # Pairwise same-cycle consecutive step constraints
+    # Pairwise same-cycle consecutive step constraints.
+    # delta_ndvi is per acquisition step (~16 days), NOT per day: the old code divided by dt
+    # and squared, making L_phen/L_smooth ~256x too small versus the observation loss.
     if pred_ndvi.shape[1] >= 2:
         same_cyc = (cycle_id[:, 1:] == cycle_id[:, :-1]) & (cycle_id[:, 1:] >= 0)
-        dt = torch.clamp(delta_days[:, 1:], min=1.0)
-        slope = (pred_ndvi[:, 1:] - pred_ndvi[:, :-1]) / dt
+        delta_ndvi = pred_ndvi[:, 1:] - pred_ndvi[:, :-1]
 
         # Stage-gated phenology: active ONLY in vegetative window [gdd_veg_min, gdd_veg_max]
         # Explicitly ZERO in maturation/senescence (gdd > gdd_veg_max) so real harvest/ripening drops are unpenalized!
@@ -427,13 +418,13 @@ def compute_physics_guided_loss(
             & ((gdd_cum[:, 1:] - gdd_cum[:, :-1]) >= 25.0)
         )
         if torch.any(in_veg):
-            phen_viol = F.relu(-slope[in_veg] - weights.tol_veg_drop_per_day) ** 2
+            phen_viol = F.relu(-delta_ndvi[in_veg] - weights.tol_veg_drop_per_step) ** 2
             loss_phen = phen_viol.mean()
         else:
             loss_phen = pred_ndvi.sum() * 0.0
 
         if torch.any(same_cyc):
-            smooth_viol = F.relu(torch.abs(slope[same_cyc]) - weights.max_rate_per_day) ** 2
+            smooth_viol = F.relu(torch.abs(delta_ndvi[same_cyc]) - weights.max_rate_per_step) ** 2
             loss_smooth = smooth_viol.mean()
         else:
             loss_smooth = pred_ndvi.sum() * 0.0
@@ -460,7 +451,7 @@ def compute_physics_guided_loss(
 def build_model_for_protocol(protocol: str, seed: int) -> nn.Module:
     torch.manual_seed(seed)
     if protocol == "causal":
-        return CausalResidualGRU(d_in=16, d_model=32, dropout=0.05)
+        return CausalResidualGRU(d_in=12, d_model=32, dropout=0.05)
     if protocol == "retrospective":
         return RetrospectiveResidualBiGRU(d_tok=15, d_exog=10, d_dir=16, dropout=0.05)
     raise ValueError(f"Unsupported protocol {protocol!r}")
