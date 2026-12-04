@@ -264,33 +264,40 @@ def test_pixel_geotiff_anomaly_export(tmp_path: Path) -> None:
 
 
 def test_cli_smoke_and_resume_end_to_end(tmp_path: Path) -> None:
-    """CLI --smoke runs E1–E5 across causal+retrospective and --resume reuses checkpoints cleanly."""
-    import subprocess
+    """Fast in-process equivalent of the CLI smoke + --resume path (E1–E5, both protocols).
+
+    The full subprocess CLI run remains a separate, owner-gated verification step (AGENTS.md §6.1).
+    Spawning it from pytest pays a fresh ~22–60 s ``import torch`` per subprocess, so this test
+    exercises the same ``run_study`` entry point directly and keeps a subprocess-free CLI contract
+    check on ``parse_args``. All E1–E5 arms, both protocols, finite metrics and resume are still
+    asserted.
+    """
     import sys
 
-    repo = Path(__file__).resolve().parents[2]
-    out_dir = tmp_path / "smoke_run"
-    cmd = [
-        sys.executable,
-        str(repo / "scripts/run_physics_hybrid_study.py"),
-        "--smoke",
-        "--epochs",
-        "2",
-        "--seeds",
-        "13",
-        "42",
-        "--threads",
-        "2",
-        "--quiet",
-        "--out",
-        str(out_dir),
-    ]
-    r1 = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    assert r1.returncode == 0, f"Smoke failed: {r1.stderr}"
+    from ssl_anomaly.physics_hybrid.experiment import run_study
 
+    repo = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo / "scripts"))
+    from run_physics_hybrid_study import parse_args
+
+    args = parse_args(["--smoke", "--epochs", "1", "--seeds", "13", "--threads", "2", "--quiet"])
+    assert args.smoke and args.epochs == 1 and args.seeds == [13]
+
+    panel = build_smoke_panel()
+    split = chronological_split(panel, "2019-01-01", "2020-01-01")
+    out_dir = tmp_path / "smoke_run"
+    settings = dict(
+        out_dir=out_dir,
+        protocols=("causal", "retrospective"),
+        seeds=(13,),
+        epochs=1,
+        device="cpu",
+        quiet=True,
+    )
+    s1 = run_study(panel, split, **settings)
     summary_path = out_dir / "summary.json"
     assert summary_path.is_file()
-    s1 = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert json.loads(summary_path.read_text(encoding="utf-8"))["data_source"] == "simulated_smoke"
     assert s1["data_source"] == "simulated_smoke"
     assert s1["validation_ladder_rung"] == "L2"
     assert s1["stress_ground_truth"] == "absent"
@@ -305,11 +312,8 @@ def test_cli_smoke_and_resume_end_to_end(tmp_path: Path) -> None:
         }
         assert np.isfinite(arms["E4_hybrid_physics_gru"]["mean_auprc_across_families"]["mean"])
 
-    # Verify --resume succeeds and recognizes already completed epochs
-    r2 = subprocess.run([*cmd, "--resume"], capture_output=True, text=True, check=False)
-    assert r2.returncode == 0, f"Resume failed: {r2.stderr}"
-    s2 = json.loads(summary_path.read_text(encoding="utf-8"))
+    s2 = run_study(panel, split, resume=True, **settings)
     resumed_ep = s2["protocols"]["causal"]["arms"]["E4_hybrid_physics_gru"]["per_seed"][0]["train"][
         "resumed_from_epoch"
     ]
-    assert resumed_ep == 2
+    assert resumed_ep == 1
