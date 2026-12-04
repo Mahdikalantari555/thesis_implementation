@@ -122,3 +122,6 @@ experiments/olmoearth_eval/outputs/progress*.jsonl
 experiments/olmoearth_eval/third_party/
 # model weights live outside the repo (olmoearth/weights.pth symlink)
 experiments/olmoearth_eval/model_store/OlmoEarth-v1_2-Nano/weights.pth
+
+# Codebase memory index (local, never committed)
+.codebase-memory/
