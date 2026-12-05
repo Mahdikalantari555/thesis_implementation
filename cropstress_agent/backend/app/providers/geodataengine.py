@@ -295,6 +295,8 @@ class GeoDataEngineAdapter(GeoDataProvider):
         self._scene_cache: Dict[str, SceneMetadata] = {}
         self._qa_summary_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._fields_cache: Optional[List[FieldInfo]] = None
+        # field_mask() per raster grid (all scenes of a sensor share one grid).
+        self._field_mask_cache: Dict[Tuple[int, int, Tuple[float, ...], str], np.ndarray] = {}
         self._products_index: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._products_scanned = False
         self._scene_collisions: List[str] = []
@@ -1241,6 +1243,23 @@ class GeoDataEngineAdapter(GeoDataProvider):
         raise KeyError(f"Unknown field id: {field_id}")
 
     def field_mask(self, date: str) -> np.ndarray:
+        """Field-id raster for a scene's grid; read-only, cached per grid.
+
+        The result is shared between callers (rasterizing once per scene made a
+        whole-timeline pixel query cost ~1,000 rasterizations).
+        """
+        meta = self.get_scene(date).raster
+        key = (meta.height, meta.width, tuple(float(v) for v in meta.transform), str(meta.crs))
+        with self._lock:
+            cached = self._field_mask_cache.get(key)
+            if cached is not None:
+                return cached
+            mask = self._rasterize_field_mask(date)
+            mask.flags.writeable = False
+            self._field_mask_cache[key] = mask
+            return mask
+
+    def _rasterize_field_mask(self, date: str) -> np.ndarray:
         scene = self.get_scene(date)
         if scene.raster is None:
             raise ProviderError(f"Scene {date} has no readable raster grid")
