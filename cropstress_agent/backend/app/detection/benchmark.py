@@ -938,30 +938,60 @@ class MultiMethodBenchmarkRunner:
         cycle_id_matrix = np.full((n_dates, n_px), -1, dtype=np.int32)
 
         # Track A-D runs on a field's mean NDVI over the optical dates; SAR dates carry
-        # no NDVI, so feeding them gives the extractor nothing to segment.
+        # no NDVI, so feeding them gives the extractor nothing to segment. Fields are
+        # independent, so their cycle extraction fans out over a bounded pool (the heavy
+        # Whittaker smoothing + PELT segmentation release the GIL); results are folded
+        # back into the matrices on this thread in field order, keeping the write side
+        # deterministic and single-threaded.
         optical = np.array([s != "S1" for s in scene_sensors])
         optical_idx = np.nonzero(optical)[0]
-        n_fields_cycled = n_fields_fallback = 0
-        for fid in {f.id for f in fields}:
+
+        field_ids = sorted({f.id for f in fields})
+        per_field: Dict[str, List[Dict[str, Any]]] = {}
+        field_px: Dict[str, np.ndarray] = {}
+        for fid in field_ids:
             f_px = np.array([fid_i == fid for fid_i in px_field_ids], dtype=bool)
             if not f_px.any() or not optical_idx.size:
-                n_fields_fallback += 1
                 continue
-            # The extractor reads a list of date rows; build it directly from the columns.
             ndvi_vals = X[optical][:, f_px, 0]
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 field_ndvi = np.nanmean(ndvi_vals, axis=1)
-            series = [
+            per_field[fid] = [
                 {"date": acq_dates[t], "ndvi": _safe_float(field_ndvi[k])}
                 for k, t in enumerate(optical_idx.tolist())
             ]
-            timeline: List[Dict[str, Any]] = []
+            field_px[fid] = f_px
+
+        def _cycle(fid: str) -> List[Dict[str, Any]]:
             try:
-                res = ce.extract_field_cycles(str(fid), series, config=cfg)
-                timeline = res.get("timeline") or []
+                res = ce.extract_field_cycles(str(fid), per_field[fid], config=cfg)
+                return res.get("timeline") or []
             except Exception as exc:
                 logger.warning("Cycle extraction failed for field %s: %r", fid, exc)
+                return []
+
+        cycle_workers = resolve_io_workers(getattr(self.provider, "io_max_workers", None),
+                                           item_count=len(per_field))
+        if cycle_workers > 1 and len(per_field) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=cycle_workers, thread_name_prefix="cropstress-cycle") as pool:
+                timelines = dict(zip(per_field.keys(), pool.map(_cycle, per_field.keys())))
+        else:
+            timelines = {fid: _cycle(fid) for fid in per_field}
+
+        n_fields_cycled = n_fields_fallback = 0
+        for fid in field_ids:
+            if fid not in per_field:
+                # No optical NDVI to segment (SAR-only footprint): DOY proxy, named as such.
+                f_px = np.array([fid_i == fid for fid_i in px_field_ids], dtype=bool)
+                for t, ad in enumerate(acq_dates):
+                    doy = int(ad[5:7]) * 30 + int(ad[8:10])
+                    tau_matrix[t, f_px] = (doy % 365) / 365.0
+                n_fields_fallback += 1
+                continue
+            f_px = field_px[fid]
+            timeline = timelines[fid]
             if not timeline:
                 # No cycle path for this field. Fill its rows with the DOY proxy and say
                 # so in the provenance, rather than leaving a silent DOY surrogate.
