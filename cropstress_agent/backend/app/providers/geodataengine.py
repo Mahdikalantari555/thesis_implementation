@@ -47,6 +47,7 @@ from .models import (
     SceneQuality,
     parse_acquisition_date,
 )
+from .parallel import parallel_map_ordered
 
 try:
     import rasterio
@@ -252,8 +253,10 @@ class GeoDataEngineAdapter(GeoDataProvider):
         qa_convention: Optional[str] = None,
         qa_filter_mode: str = "flags_only",
         product: Optional[str] = None,
+        io_max_workers: Optional[int] = None,
     ) -> None:
         _require_rasterio()
+        self.io_max_workers = io_max_workers
         self.root = Path(root).expanduser().resolve()
         if not self.root.exists():
             raise ProviderError(f"Data root does not exist: {self.root}")
@@ -294,6 +297,7 @@ class GeoDataEngineAdapter(GeoDataProvider):
         self._scene_records: Dict[str, Dict[str, Any]] = {}
         self._scene_cache: Dict[str, SceneMetadata] = {}
         self._qa_summary_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        self._field_mask_cache: Dict[Tuple[Any, ...], np.ndarray] = {}
         self._fields_cache: Optional[List[FieldInfo]] = None
         # field_mask() per raster grid (all scenes of a sensor share one grid).
         self._field_mask_cache: Dict[Tuple[int, int, Tuple[float, ...], str], np.ndarray] = {}
@@ -527,9 +531,10 @@ class GeoDataEngineAdapter(GeoDataProvider):
     # GeoDataEngine products
     # ------------------------------------------------------------------ #
     def _scan_products(self) -> None:
-        if self._products_scanned:
-            return
-        self._products_scanned = True
+        with self._lock:
+            if self._products_scanned:
+                return
+            self._products_scanned = True
         index: Dict[str, Dict[str, Dict[str, Any]]] = {}
         root = self.products_root
         if not root.is_dir():
@@ -691,155 +696,167 @@ class GeoDataEngineAdapter(GeoDataProvider):
 
     def get_scene(self, date: str) -> SceneMetadata:
         with self._lock:
-            if date in self._scene_cache:
-                return self._scene_cache[date]
+            cached = self._scene_cache.get(date)
+            if cached is not None:
+                return cached
             record = self._scene_records.get(date)
             scene_dir = self._scene_dirs.get(date)
-            if scene_dir is None or record is None:
-                raise SceneNotFoundError(
-                    f"No scene directory for {date}. Available: {self.scene_dates()}"
-                )
-            band_files = dict(record["rasters"])
-            zarr_bands: Dict[str, Tuple[str, bool]] = record.get("zarr_bands") or {}
-            if not band_files and not zarr_bands:
-                raise SceneNotFoundError(f"No recognised band files in {scene_dir}")
-            if not band_files:
-                bands = {
-                    name: BandInfo(
-                        name=name,
-                        path=f"{scene_dir / logical}",
-                        dtype="zarr",
-                        scale=1.0,
-                        offset=0.0,
-                        nodata=None,
-                        unit="reflectance",
-                        optional=True,
-                        description=f"GeoDataEngine zarr band ({logical}) — reads require the zarr stack",
-                    )
-                    for name, (logical, _f) in sorted(zarr_bands.items())
-                }
-                scene = SceneMetadata(
-                    date=date,
-                    scene_dir=str(scene_dir),
-                    bands=bands,
-                    raster=None,
-                    quality=SceneQuality(),
-                    extra={
-                        **record["extra"],
-                        "complete": False,
-                        "synthetic": self.is_synthetic,
-                        "product": record.get("product") or self.product,
-                        "scene_id": record.get("scene_id"),
-                        "zarr_only": True,
-                        "read_error": "zarr scene: raster reads unavailable in this deployment",
-                    },
-                )
-                self._scene_cache[date] = scene
-                return scene
-
-            anchor_name = next(
-                (b for b in ("red", "nir", "green", "blue", "vv", "vh") if b in band_files),
-                next(iter(band_files)),
+        if scene_dir is None or record is None:
+            raise SceneNotFoundError(
+                f"No scene directory for {date}. Available: {self.scene_dates()}"
             )
-
-            bands: Dict[str, BandInfo] = {}
-            raster: Optional[RasterMeta] = None
-            problems: List[str] = []
-            with rasterio.open(band_files[anchor_name]) as ds:
-                raster = self._raster_meta(ds)
-            for band, path in band_files.items():
-                with rasterio.open(path) as ds:
-                    meta = self._raster_meta(ds)
-                    if raster is not None and (
-                        meta.crs != raster.crs
-                        or meta.transform != raster.transform
-                        or (meta.width, meta.height) != (raster.width, raster.height)
-                    ):
-                        problems.append(
-                            f"band '{band}' grid does not match anchor band "
-                            f"'{anchor_name}' (crs/transform/size mismatch)"
-                        )
-                    bands[band] = self._band_info(date, band, path, ds, record=record)
-            if problems:
-                raise RasterAlignmentError(
-                    f"Scene {date} contains misaligned rasters — refusing to combine: "
-                    + "; ".join(problems)
+        band_files = dict(record["rasters"])
+        zarr_bands: Dict[str, Tuple[str, bool]] = record.get("zarr_bands") or {}
+        if not band_files and not zarr_bands:
+            raise SceneNotFoundError(f"No recognised band files in {scene_dir}")
+        if not band_files:
+            bands = {
+                name: BandInfo(
+                    name=name,
+                    path=f"{scene_dir / logical}",
+                    dtype="zarr",
+                    scale=1.0,
+                    offset=0.0,
+                    nodata=None,
+                    unit="reflectance",
+                    optional=True,
+                    description=f"GeoDataEngine zarr band ({logical}) — reads require the zarr stack",
                 )
-
-            if _compute_index is not None:
-                for cband in COMPUTED_BANDS:
-                    if cband in bands:
-                        continue
-                    sources = _COMPUTED_SOURCES[cband]
-                    if all(s in bands for s in sources):
-                        bands[cband] = BandInfo(
-                            name=cband,
-                            path=f"computed:{cband}",
-                            dtype="float32",
-                            scale=1.0,
-                            offset=0.0,
-                            nodata=None,
-                            unit="db" if cband == "vh_vv" else "index",
-                            optional=True,
-                            description=(
-                                f"derived on-the-fly from {', '.join(sources)} "
-                                f"via {cband.upper()}"
-                            ),
-                            derived=True,
-                        )
-
-            quality = SceneQuality()
-            q_entry = (self.manifest.get("scenes") or {}).get(date, {}).get("quality")
-            if isinstance(q_entry, dict):
-                manifest_cloud = q_entry.get("cloud_fraction")
-                quality = SceneQuality(
-                    flag=str(q_entry.get("flag", "unknown")),
-                    cloud_fraction=(
-                        float(manifest_cloud) if manifest_cloud is not None else None
-                    ),
-                    notes=str(q_entry.get("notes", "")),
-                    missing_fields=list(q_entry.get("missing_fields", [])),
-                )
-            elif record["extra"].get("manifest_cloud_fraction") is not None:
-                quality = SceneQuality(
-                    flag="clear" if record["extra"]["manifest_cloud_fraction"] < MAX_TEMPORAL_CLOUD_FRACTION else "flagged",
-                    cloud_fraction=float(record["extra"]["manifest_cloud_fraction"]),
-                )
-            quality.qa = self._resolve_qa(date, bands, record=record)
-
-            # Per-scene product ALWAYS takes priority over global fallback DATA_PRODUCT
-            resolved_product = record.get("product") or self.product
+                for name, (logical, _f) in sorted(zarr_bands.items())
+            }
             scene = SceneMetadata(
                 date=date,
                 scene_dir=str(scene_dir),
                 bands=bands,
-                raster=raster,
-                quality=quality,
+                raster=None,
+                quality=SceneQuality(),
                 extra={
                     **record["extra"],
-                    "complete": all(b in bands for b in CORE_BANDS),
+                    "complete": False,
                     "synthetic": self.is_synthetic,
-                    "product": resolved_product,
+                    "product": record.get("product") or self.product,
                     "scene_id": record.get("scene_id"),
+                    "zarr_only": True,
+                    "read_error": "zarr scene: raster reads unavailable in this deployment",
                 },
             )
-            self._scene_cache[date] = scene
-            return scene
+            with self._lock:
+                return self._scene_cache.setdefault(date, scene)
+
+        anchor_name = next(
+            (b for b in ("red", "nir", "green", "blue", "vv", "vh") if b in band_files),
+            next(iter(band_files)),
+        )
+
+        bands = {}
+        raster: Optional[RasterMeta] = None
+        problems: List[str] = []
+        with rasterio.open(band_files[anchor_name]) as ds:
+            raster = self._raster_meta(ds)
+        for band, path in band_files.items():
+            with rasterio.open(path) as ds:
+                meta = self._raster_meta(ds)
+                if raster is not None and (
+                    meta.crs != raster.crs
+                    or meta.transform != raster.transform
+                    or (meta.width, meta.height) != (raster.width, raster.height)
+                ):
+                    problems.append(
+                        f"band '{band}' grid does not match anchor band "
+                        f"'{anchor_name}' (crs/transform/size mismatch)"
+                    )
+                bands[band] = self._band_info(date, band, path, ds, record=record)
+        if problems:
+            raise RasterAlignmentError(
+                f"Scene {date} contains misaligned rasters — refusing to combine: "
+                + "; ".join(problems)
+            )
+
+        if _compute_index is not None:
+            for cband in COMPUTED_BANDS:
+                if cband in bands:
+                    continue
+                sources = _COMPUTED_SOURCES[cband]
+                if all(s in bands for s in sources):
+                    bands[cband] = BandInfo(
+                        name=cband,
+                        path=f"computed:{cband}",
+                        dtype="float32",
+                        scale=1.0,
+                        offset=0.0,
+                        nodata=None,
+                        unit="db" if cband == "vh_vv" else "index",
+                        optional=True,
+                        description=(
+                            f"derived on-the-fly from {', '.join(sources)} "
+                            f"via {cband.upper()}"
+                        ),
+                        derived=True,
+                    )
+
+        quality = SceneQuality()
+        q_entry = (self.manifest.get("scenes") or {}).get(date, {}).get("quality")
+        if isinstance(q_entry, dict):
+            manifest_cloud = q_entry.get("cloud_fraction")
+            quality = SceneQuality(
+                flag=str(q_entry.get("flag", "unknown")),
+                cloud_fraction=(
+                    float(manifest_cloud) if manifest_cloud is not None else None
+                ),
+                notes=str(q_entry.get("notes", "")),
+                missing_fields=list(q_entry.get("missing_fields", [])),
+            )
+        elif record["extra"].get("manifest_cloud_fraction") is not None:
+            quality = SceneQuality(
+                flag="clear" if record["extra"]["manifest_cloud_fraction"] < MAX_TEMPORAL_CLOUD_FRACTION else "flagged",
+                cloud_fraction=float(record["extra"]["manifest_cloud_fraction"]),
+            )
+        quality.qa = self._resolve_qa(date, bands, record=record)
+
+        # Per-scene product ALWAYS takes priority over global fallback DATA_PRODUCT
+        resolved_product = record.get("product") or self.product
+        scene = SceneMetadata(
+            date=date,
+            scene_dir=str(scene_dir),
+            bands=bands,
+            raster=raster,
+            quality=quality,
+            extra={
+                **record["extra"],
+                "complete": all(b in bands for b in CORE_BANDS),
+                "synthetic": self.is_synthetic,
+                "product": resolved_product,
+                "scene_id": record.get("scene_id"),
+            },
+        )
+        with self._lock:
+            return self._scene_cache.setdefault(date, scene)
 
     def scene_dates(self) -> List[str]:
         return sorted(self._scene_dirs.keys())
 
     def list_scenes(self) -> List[SceneMetadata]:
+        dates = self.scene_dates()
+        if not dates:
+            return []
+
+        def _load(d: str) -> Tuple[str, Optional[SceneMetadata], Optional[str]]:
+            try:
+                return d, self.get_scene(d), None
+            except ProviderError as exc:
+                return d, None, f"{d}: {exc}"
+
+        loaded = parallel_map_ordered(_load, dates, max_workers=self.io_max_workers)
         scenes: List[SceneMetadata] = []
         errors: List[str] = []
-        for date in self.scene_dates():
-            try:
-                scenes.append(self.get_scene(date))
-            except ProviderError as exc:
-                msg = f"{date}: {exc}"
-                errors.append(msg)
-                if msg not in self._discovery_errors:
-                    self._discovery_errors.append(msg)
+        for _d, sc, err in loaded:
+            if sc is not None:
+                scenes.append(sc)
+            elif err is not None:
+                errors.append(err)
+                with self._lock:
+                    if err not in self._discovery_errors:
+                        self._discovery_errors.append(err)
         if errors and not scenes:
             raise ProviderError("No readable scenes: " + "; ".join(errors))
         return scenes
@@ -935,13 +952,10 @@ class GeoDataEngineAdapter(GeoDataProvider):
         scene: SceneMetadata,
         window: Optional[Window],
     ) -> Optional[Dict[str, np.ndarray]]:
-        out: Dict[str, np.ndarray] = {}
-        for b in ("blue", "red", "swir1"):
-            if b in scene.bands and not scene.bands[b].derived:
-                try:
-                    out[b] = self.read_band(date, b, window=window)
-                except Exception:
-                    continue
+        phys = [b for b in ("blue", "red", "swir1") if b in scene.bands and not scene.bands[b].derived]
+        if not phys:
+            return None
+        out = self.read_bands(date, phys, window=window)
         return out or None
 
     def qa_metadata(self, date: str) -> Dict[str, Any]:
@@ -1176,6 +1190,89 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 record["calibration_source"] = calibration_source
         return result.array
 
+    def read_bands(
+        self,
+        date: str,
+        bands: Sequence[str],
+        window: Optional[Window] = None,
+        records: Optional[Dict[str, dict]] = None,
+        max_workers: Optional[int] = None,
+    ) -> Dict[str, BandArray]:
+        """Read multiple bands for a single ``(date, window)`` without redundant disk I/O.
+
+        Each required physical TIFF is read at most once (optionally in parallel)
+        and reused across all requested raw bands and derived spectral/SAR indices.
+        """
+        scene = self.get_scene(date)
+        unique_bands: List[str] = []
+        seen_req = set()
+        for b in bands:
+            if b not in seen_req and b in scene.bands:
+                seen_req.add(b)
+                unique_bands.append(b)
+        if not unique_bands:
+            return {}
+
+        physical_order: List[str] = []
+        seen_phys = set()
+        derived_reqs: List[str] = []
+        for b in unique_bands:
+            info = scene.bands[b]
+            if str(info.path).startswith("computed:") or info.derived:
+                derived_reqs.append(b)
+                for src in _COMPUTED_SOURCES.get(b, ()):
+                    if src in scene.bands and src not in seen_phys:
+                        seen_phys.add(src)
+                        physical_order.append(src)
+            else:
+                if b not in seen_phys:
+                    seen_phys.add(b)
+                    physical_order.append(b)
+
+        def _read_phys(b: str) -> Tuple[str, Optional[BandArray], Dict[str, Any], Optional[ProviderError]]:
+            rec: Dict[str, Any] = {}
+            try:
+                arr = self.read_band(date, b, window=window, record=rec)
+                return b, arr, rec, None
+            except ProviderError as exc:
+                return b, None, rec, exc
+
+        effective_workers = self.io_max_workers if max_workers is None else max_workers
+        phys_results = parallel_map_ordered(_read_phys, physical_order, max_workers=effective_workers)
+        phys_arrays: Dict[str, BandArray] = {}
+        phys_records: Dict[str, Dict[str, Any]] = {}
+        for b, arr, rec, err in phys_results:
+            if err is None and arr is not None:
+                phys_arrays[b] = arr
+                phys_records[b] = rec
+
+        out: Dict[str, BandArray] = {}
+        for b in unique_bands:
+            info = scene.bands[b]
+            if str(info.path).startswith("computed:") or info.derived:
+                if _compute_index is None:
+                    continue
+                sources = _COMPUTED_SOURCES.get(b, ())
+                if not sources or any(s not in phys_arrays for s in sources):
+                    continue
+                arr = _compute_index(b, {s: phys_arrays[s] for s in sources})
+                out[b] = arr
+                if records is not None:
+                    records[b] = {
+                        "unit": info.unit,
+                        "derived": True,
+                        "computed": b,
+                        "sources": list(sources),
+                        "n_pixels": int(arr.size),
+                        "n_invalid": int(np.count_nonzero(~np.isfinite(arr))),
+                        "problems": [],
+                    }
+            elif b in phys_arrays:
+                out[b] = phys_arrays[b]
+                if records is not None:
+                    records[b] = phys_records[b]
+        return out
+
     # ------------------------------------------------------------------ #
     # Geometry
     # ------------------------------------------------------------------ #
@@ -1226,15 +1323,16 @@ class GeoDataEngineAdapter(GeoDataProvider):
     # Fields
     # ------------------------------------------------------------------ #
     def list_fields(self) -> List[FieldInfo]:
-        if self._fields_cache is not None:
+        with self._lock:
+            if self._fields_cache is not None:
+                return list(self._fields_cache)
+            if self.fields_path is None or not self.fields_path.exists():
+                if self._fields_explicit and self.fields_path is not None:
+                    raise ProviderError(f"Configured fields GeoJSON does not exist: {self.fields_path}")
+                self._fields_cache = []
+                return []
+            self._fields_cache = _load_fields(self.fields_path)
             return list(self._fields_cache)
-        if self.fields_path is None or not self.fields_path.exists():
-            if self._fields_explicit and self.fields_path is not None:
-                raise ProviderError(f"Configured fields GeoJSON does not exist: {self.fields_path}")
-            self._fields_cache = []
-            return []
-        self._fields_cache = _load_fields(self.fields_path)
-        return list(self._fields_cache)
 
     def get_field(self, field_id: str) -> FieldInfo:
         for f in self.list_fields():
@@ -1263,9 +1361,23 @@ class GeoDataEngineAdapter(GeoDataProvider):
         scene = self.get_scene(date)
         if scene.raster is None:
             raise ProviderError(f"Scene {date} has no readable raster grid")
+        cache_key = (
+            scene.raster.width,
+            scene.raster.height,
+            scene.raster.crs,
+            scene.raster.transform,
+            str(self.fields_path or ""),
+        )
+        with self._lock:
+            cached = self._field_mask_cache.get(cache_key)
+            if cached is not None:
+                return cached
         fields = self.list_fields()
         if not fields:
-            return np.zeros((scene.raster.height, scene.raster.width), dtype=np.int32)
+            empty = np.zeros((scene.raster.height, scene.raster.width), dtype=np.int32)
+            empty.setflags(write=False)
+            with self._lock:
+                return self._field_mask_cache.setdefault(cache_key, empty)
         from rasterio import features as rio_features
         from affine import Affine
         from shapely.geometry import shape as shapely_shape
@@ -1322,7 +1434,9 @@ class GeoDataEngineAdapter(GeoDataProvider):
                 all_touched=True,
             )
             mask = np.where((mask == 0) & (touched > 0), touched, mask)
-        return mask
+        mask.setflags(write=False)
+        with self._lock:
+            return self._field_mask_cache.setdefault(cache_key, mask)
 
     # ------------------------------------------------------------------ #
     def provider_info(self) -> ProviderInfo:

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import MapView from '$lib/components/MapView.svelte';
+  import PaginationBar from '$lib/components/PaginationBar.svelte';
   import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
   import { locale, t, msg, dynamicKey } from '$lib/i18n';
   import { providerProvenance } from '$lib/provider';
+  import { extractYears, formatMapErrorNotice, matchesYearAndSearch, paginateSlice } from '$lib/expertUtils';
 
   const LAYERS = [
     { id: 'rgb', key: 'layers.rgb' },
@@ -41,11 +43,16 @@
   /** WGS84 only — the projected raster.bounds never reaches MapLibre. */
   let sceneBounds: [number, number, number, number] | null = null;
   let boundsNotice = '';
+  let mapNotice = '';
   let compareDate = '';
   let showCompare = false;
   let running = false;
   let runMsg = '';
   let error = '';
+  let showEmptyDates = false;
+  let crossYear = 'all';
+  let crossSearch = '';
+  let crossPage = 1;
 
   onMount(async () => {
     try {
@@ -151,11 +158,23 @@
     }
   }
 
+  function onMapError(ev: CustomEvent) {
+    mapNotice = formatMapErrorNotice(ev.detail, msg);
+  }
+
   $: fieldAnomalies = anomalies.filter((a) => !selectedField || a.field_id === selectedField);
-  $: crossDateGroups = scenes.map((scene) => ({
+  $: allCrossDateGroups = scenes.map((scene) => ({
     date: scene.date,
     regions: allAnomalies.filter((region) => region.date === scene.date)
   }));
+  $: crossYears = extractYears(scenes);
+  $: nonEmptyCrossCount = allCrossDateGroups.filter((g) => g.regions.length > 0).length;
+  $: emptyCrossCount = allCrossDateGroups.length - nonEmptyCrossCount;
+  $: filteredCrossDateGroups = allCrossDateGroups.filter((g) => {
+    if (!showEmptyDates && g.regions.length === 0) return false;
+    return matchesYearAndSearch(g.date, crossYear, crossSearch);
+  });
+  $: pagedCrossDateGroups = paginateSlice(filteredCrossDateGroups, crossPage, 8);
   $: layerLabel = msg(LAYERS.find((l) => l.id === layer)?.key || 'layers.ndvi');
 
   $: mapLocale = $locale === 'fa'
@@ -163,10 +182,10 @@
     : { 'NavigationControl.ZoomIn': 'Zoom in', 'NavigationControl.ZoomOut': 'Zoom out', 'ScaleControl.Meters': 'm', 'ScaleControl.Kilometers': 'km' };
 </script>
 
-<div class="h-[calc(100vh_-_7.5rem)] flex flex-col">
-  <div class="flex-1 flex min-h-0">
+<div class="min-h-[calc(100vh_-_7.5rem)] lg:h-[calc(100vh_-_7.5rem)] flex flex-col">
+  <div class="flex-1 flex flex-col lg:flex-row min-h-0">
     <!-- start panel: layer controls -->
-    <aside class="w-56 shrink-0 border-e border-border bg-panel/60 p-3 space-y-4 overflow-y-auto">
+    <aside class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-e border-border bg-panel/60 p-3 space-y-4 overflow-y-auto">
       <div>
         <div class="label">{$t('workspace.acquisitionDate')}</div>
         <select class="input w-full font-mono text-xs" bind:value={date} on:change={selectDate}>
@@ -221,16 +240,42 @@
         {/if}
       </div>
 
-      <div class="border-t border-border pt-3">
-        <div class="label">{$t('workspace.crossDateRegions')}</div>
-        <div class="text-[10px] text-dim mb-2">{$t('workspace.crossDateHint')}</div>
+      <div class="border-t border-border pt-3 space-y-2">
+        <div class="flex items-center justify-between gap-1">
+          <div class="label mb-0">{$t('workspace.crossDateRegions')}</div>
+          {#if emptyCrossCount > 0}
+            <button
+              class="text-[10px] text-accent hover:underline"
+              on:click={() => { showEmptyDates = !showEmptyDates; crossPage = 1; }}
+            >
+              {showEmptyDates ? $t('workspace.hideEmptyDates', { count: nonEmptyCrossCount }) : $t('workspace.showEmptyDates', { count: emptyCrossCount })}
+            </button>
+          {/if}
+        </div>
+        <div class="text-[10px] text-dim">{$t('workspace.crossDateHint')}</div>
+        {#if crossDateLoaded && !crossDateLoadFailed && allCrossDateGroups.length > 0}
+          <div class="flex gap-1">
+            {#if crossYears.length > 1}
+              <select class="input text-[10px] py-1 px-1.5" bind:value={crossYear} on:change={() => (crossPage = 1)} aria-label={$t('common.yearLabel')}>
+                <option value="all">{$t('common.allYears')}</option>
+                {#each crossYears as y}<option value={y}>{y}</option>{/each}
+              </select>
+            {/if}
+            <input
+              class="input text-[10px] py-1 px-2 flex-1 min-w-0"
+              placeholder={$t('common.searchDatePlaceholder')}
+              bind:value={crossSearch}
+              on:input={() => (crossPage = 1)}
+            />
+          </div>
+        {/if}
         {#if !crossDateLoaded}
           <div class="text-[11px] text-dim animate-pulse">{$t('workspace.crossDateLoading')}</div>
         {:else if crossDateLoadFailed}
           <div class="text-[11px] text-warn">{$t('workspace.crossDateUnavailable')}</div>
         {:else}
-          <div class="max-h-72 overflow-y-auto space-y-2">
-            {#each crossDateGroups as group (group.date)}
+          <div class="space-y-1.5">
+            {#each pagedCrossDateGroups.rows as group (group.date)}
               <div class="rounded border border-border bg-bg/60">
                 <button class="w-full flex items-center justify-between px-2 py-1 text-[11px] hover:text-accent"
                         aria-label={$t('workspace.crossDateSelect', { date: group.date })}
@@ -254,8 +299,18 @@
                   <div class="border-t border-border/60 px-2 py-1 text-[10px] text-dim">{$t('workspace.crossDateNoRegions')}</div>
                 {/if}
               </div>
+            {:else}
+              <div class="text-[11px] text-dim">{$t('workspace.noFlagged')}</div>
             {/each}
           </div>
+          <PaginationBar
+            page={pagedCrossDateGroups.page}
+            totalPages={pagedCrossDateGroups.totalPages}
+            startIdx={pagedCrossDateGroups.startIdx}
+            endIdx={pagedCrossDateGroups.endIdx}
+            total={pagedCrossDateGroups.total}
+            on:change={(e) => (crossPage = e.detail)}
+          />
         {/if}
       </div>
 
@@ -280,7 +335,7 @@
     </aside>
 
     <!-- center: map -->
-    <div class="flex-1 relative min-w-0">
+    <div class="flex-1 relative min-w-0 min-h-[340px] lg:min-h-0">
       {#if error}
         <div class="absolute inset-0 flex items-center justify-center text-danger text-sm p-6 text-center">
           {error}
@@ -293,6 +348,7 @@
           on:inspect={onInspect}
           on:selectAnomaly={(e) => (selectedAnomaly = e.detail)}
           on:hoverAnomaly={() => {}}
+          on:mapError={onMapError}
         />
       {/if}
 
@@ -306,6 +362,11 @@
       {#if boundsNotice}
         <div class="absolute bottom-3 start-3 panel px-3 py-2 text-[11px] text-warn bg-bg/85 backdrop-blur max-w-xs">
           {boundsNotice}
+        </div>
+      {/if}
+      {#if mapNotice}
+        <div class="absolute top-14 start-3 panel px-3 py-2 text-[11px] text-warn bg-bg/85 backdrop-blur max-w-sm">
+          {mapNotice}
         </div>
       {/if}
 
@@ -336,7 +397,7 @@
     </div>
 
     <!-- end panel: inspector -->
-    <aside class="w-80 shrink-0 border-s border-border bg-panel/60 overflow-y-auto">
+    <aside class="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-s border-border bg-panel/60 overflow-y-auto">
       {#if fieldInfo}
         <div class="p-4 border-b border-border">
           <div class="flex items-center justify-between">

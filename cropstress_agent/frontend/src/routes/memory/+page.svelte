@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import PaginationBar from '$lib/components/PaginationBar.svelte';
   import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
   import { t, dynamicKey } from '$lib/i18n';
+  import { paginateSlice } from '$lib/expertUtils';
 
   let records: any[] = [];
   let fields: string[] = [];
@@ -11,6 +13,7 @@
   let loading = true;
   let feedbackId = 0;
   let feedbackText = '';
+  let page = 1;
 
   const TYPES = ['spectral_anomaly', 'ndvi_trend_deviation', 'spatial_anomaly', 'persistent_anomaly', 'uncertain_observation'];
 
@@ -40,6 +43,7 @@
         limit: 200
       });
       records = res.records;
+      page = 1;
     } catch (e: any) {
       error = e.message;
     } finally {
@@ -55,9 +59,11 @@
       if (r) r.user_feedback = feedbackText.trim();
       feedbackText = ''; feedbackId = 0;
     } catch (e: any) {
-      alert(e.message);
+      error = e.message;
     }
   }
+
+  $: pagedRecords = paginateSlice(records, page, 15);
 </script>
 
 <div class="p-4 md:p-6 max-w-[1500px] mx-auto space-y-4">
@@ -103,7 +109,7 @@
           </tr>
         </thead>
         <tbody class="font-mono">
-          {#each records as r}
+          {#each pagedRecords.rows as r}
             <tr class="border-t border-border/60 hover:bg-panel2/60">
               <td class="px-3 py-2 text-dim">{r.region_id || `#${r.id}`}</td>
               <td>{r.observation_date}</td>
@@ -133,6 +139,16 @@
           {/each}
         </tbody>
       </table>
+      <div class="px-3 pb-2 border-t border-border/50">
+        <PaginationBar
+          page={pagedRecords.page}
+          totalPages={pagedRecords.totalPages}
+          startIdx={pagedRecords.startIdx}
+          endIdx={pagedRecords.endIdx}
+          total={pagedRecords.total}
+          on:change={(e) => (page = e.detail)}
+        />
+      </div>
     </div>
   {/if}
 </div>

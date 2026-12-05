@@ -10,7 +10,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test:i18n": "node --test tests/i18n.test.ts",
     "test:prose": "node --test tests/no-hardcoded-prose.test.ts",
-    "test": "npm run test:i18n && npm run test:prose"
+    "test:expert": "node --test tests/expert.test.ts",
+    "test": "npm run test:i18n && npm run test:prose && npm run test:expert"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",

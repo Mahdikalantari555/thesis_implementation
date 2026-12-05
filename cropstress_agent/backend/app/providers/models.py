@@ -24,6 +24,31 @@ def parse_scene_sensor(scene_key: str) -> Optional[str]:
     return m.group(2) if m else None
 
 
+def scene_date_in_range(
+    scene_key: str,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+) -> bool:
+    """Inclusive date-range check on the acquisition date of a plain or composite scene key."""
+    acq = parse_acquisition_date(scene_key) or str(scene_key or "")[:10]
+    lo = (parse_acquisition_date(date_from) or str(date_from)[:10]) if date_from else None
+    hi = (parse_acquisition_date(date_to) or str(date_to)[:10]) if date_to else None
+    if lo and acq < lo:
+        return False
+    if hi and acq > hi:
+        return False
+    return True
+
+
+def filter_scene_dates(
+    scene_dates: Any,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+) -> List[str]:
+    """Filter plain or composite scene keys inclusively by acquisition date."""
+    return [d for d in scene_dates if scene_date_in_range(d, date_from, date_to)]
+
+
 # Band names known to the application. Core optical bands are required for
 # optical spectral analysis; red-edge, SAR, thermal, and indices are optional.
 CORE_BANDS: Tuple[str, ...] = ("blue", "green", "red", "nir")
@@ -188,13 +213,21 @@ class SceneMetadata:
 
     @property
     def is_sar(self) -> bool:
-        return ("vv" in self.bands or "vh" in self.bands) and not self.has_core_bands
+        has_sar_band = "vv" in self.bands or "vh" in self.bands or "vh_vv" in self.bands
+        is_s1_sensor = str(self.sensor or "").upper() in ("S1", "SENTINEL-1", "SENTINEL1")
+        return (has_sar_band or is_s1_sensor) and not self.has_core_bands
+
+    @property
+    def sensor_group(self) -> str:
+        """Two-category data partition: ``'sar'`` (Sentinel-1) vs ``'optical'`` (HLS L30/S30 & optical)."""
+        return "sar" if self.is_sar else "optical"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "date": self.date,
             "acquisition_date": self.acquisition_date,
             "sensor": self.sensor,
+            "sensor_group": self.sensor_group,
             "scene_dir": self.scene_dir,
             "bands": {k: v.to_dict() for k, v in self.bands.items()},
             "band_names": self.band_names,

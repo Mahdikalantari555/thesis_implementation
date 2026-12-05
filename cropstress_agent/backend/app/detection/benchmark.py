@@ -30,6 +30,7 @@ import numpy as np
 from ..logging_conf import get_logger
 from ..providers.base import GeoDataProvider
 from ..providers.models import parse_acquisition_date
+from ..providers.parallel import call_read_bands, parallel_map_ordered
 from ..science import cycle_extraction as ce
 from ..science.resampler import canonical_optical_anchor, reproject_to_reference
 from . import methods as M
@@ -416,44 +417,71 @@ class MultiMethodBenchmarkRunner:
         qa_valid = np.ones((n_dates, n_px), dtype=bool)
         scene_dates: List[str] = []
         scene_sensors: List[str] = []
+        scene_sensor_groups: List[str] = []
 
-        for t, sc in enumerate(scenes):
-            scene_dates.append(sc.date)
-            scene_sensors.append(str(sc.sensor or sc.extra.get("sensor") or "unknown"))
+        def _load_scene_cube(
+            sc: Any,
+        ) -> Tuple[str, str, str, np.ndarray, Dict[int, np.ndarray]]:
+            sensor_name = str(sc.sensor or sc.extra.get("sensor") or "unknown")
+            qa_row = np.ones(n_px, dtype=bool)
             try:
                 qmask = self.provider.qa_valid_mask(sc.date, qa_filter_mode=self.qa_filter_mode)
                 if sc.raster is not None:
                     q_aligned = reproject_to_reference(
                         qmask.astype(np.float64), sc.raster, anchor, resampling_mode="nearest"
                     )
-                    # q_aligned lives on the anchor raster grid (rows, cols);
-                    # select only the field pixels to match qa_valid[t]'s (n_px,) shape.
-                    q_px = q_aligned[rows, cols]
-                    qa_valid[t] = np.where(np.isfinite(q_px), q_px >= 0.5, False)
-            except Exception as exc:
-                logger.warning("QA mask alignment failed for %s: %r", sc.date, exc)
-                qa_valid[t] = False
+                    qa_row = np.where(np.isfinite(q_aligned), q_aligned >= 0.5, False)
+            except Exception:
+                qa_row = np.zeros(n_px, dtype=bool)
 
+            present_bands = [
+                b for b in feat_names if b in sc.bands and sc.raster is not None
+            ]
+            recs: Dict[str, Dict[str, Any]] = {}
+            band_arrays = (
+                call_read_bands(
+                    self.provider,
+                    sc.date,
+                    present_bands,
+                    records=recs,
+                    max_workers=1,
+                )
+                if present_bands
+                else {}
+            )
+            cols_map: Dict[int, np.ndarray] = {}
             for j, band in enumerate(feat_names):
-                if band not in sc.bands or sc.raster is None:
+                if band not in band_arrays or sc.raster is None:
                     continue
-                rec: Dict[str, Any] = {}
+                if band == "lwir11" and recs.get(band, {}).get("quarantined"):
+                    continue
                 try:
-                    arr = self.provider.read_band(sc.date, band, record=rec)
-                    if band == "lwir11" and rec.get("quarantined"):
-                        continue
                     is_sar = band in ("vv", "vh", "vh_vv")
                     aligned = reproject_to_reference(
-                        arr,
+                        band_arrays[band],
                         sc.raster,
                         anchor,
                         resampling_mode="bilinear",
                         sar_db=is_sar,
                     )
                     vals = aligned[rows, cols]
-                    X[t, :, j] = np.where(qa_valid[t], vals, np.nan)
+                    cols_map[j] = np.where(qa_row, vals, np.nan)
                 except Exception:
                     continue
+            return sc.date, sensor_name, sc.sensor_group, qa_row, cols_map
+
+        loaded_cubes = parallel_map_ordered(
+            _load_scene_cube,
+            scenes,
+            max_workers=getattr(self.provider, "io_max_workers", None),
+        )
+        for t, (sdate, sname, sgroup, qa_row, cols_map) in enumerate(loaded_cubes):
+            scene_dates.append(sdate)
+            scene_sensors.append(sname)
+            scene_sensor_groups.append(sgroup)
+            qa_valid[t] = qa_row
+            for j, col_vals in cols_map.items():
+                X[t, :, j] = col_vals
 
         # Causal cycle extraction & stage tau per field
         acq_dates = [parse_acquisition_date(d) or d[:10] for d in scene_dates]
@@ -656,6 +684,7 @@ class MultiMethodBenchmarkRunner:
                     "date": scene_dates[t],
                     "acquisition_date": acq_dates[t],
                     "sensor": scene_sensors[t],
+                    "sensor_group": scene_sensor_groups[t],
                     "field_id": px_field_ids[p],
                     "row": int(rows[p]),
                     "col": int(cols[p]),

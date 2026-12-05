@@ -61,6 +61,8 @@ def _scene_metadata_payload(scene) -> Dict[str, Any]:
 logger = get_logger("api")
 
 from ..providers.base import ProviderError as _ProviderError  # noqa: E402
+from ..providers.models import filter_scene_dates, parse_acquisition_date  # noqa: E402
+from ..providers.parallel import call_read_bands, parallel_map_ordered  # noqa: E402
 
 # Unhandled provider errors (missing scenes/bands, misalignment) → 404/400
 
@@ -432,6 +434,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 {
                     "date": s.date,
                     "sensor": s.sensor,
+                    "sensor_group": s.sensor_group,
                     "acquisition_date": s.acquisition_date,
                     "is_sar": s.is_sar,
                     "raster": _scene_metadata_payload(s).get("raster"),
@@ -439,15 +442,20 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 for s in scenes
             ]
 
+            qa_records = parallel_map_ordered(
+                lambda s: prov_obj.qa_summary(s.date),
+                scenes,
+                max_workers=services.settings.io_max_workers,
+            )
             quality = []
-            for s in scenes:
-                qa_record = prov_obj.qa_summary(s.date)
+            for s, qa_record in zip(scenes, qa_records):
                 state = qa_record.get("temporal_validity", "unknown")
                 cloud_fraction = qa_record.get("cloud_fraction")
                 if state != "clear" or cloud_fraction or s.quality.missing_fields or qa_record.get("snow_fraction"):
                     quality.append({
                         "date": s.date,
                         "sensor": s.sensor,
+                        "sensor_group": s.sensor_group,
                         "cloud_fraction": cloud_fraction,
                         "snow_fraction": qa_record.get("snow_fraction"),
                         "cloud_fraction_source": qa_record.get("cloud_fraction_source"),
@@ -654,22 +662,29 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         row, col = rc
         window = (row, col, 1, 1)
 
-        values: Dict[str, Any] = {}
-        quarantined_bands: Dict[str, str] = {}
-        derived_bands: List[str] = []
-        for band in (
+        inspect_bands = (
             "blue", "green", "red", "nir", "nir_narrow",
             "rededge1", "rededge2", "rededge3", "swir1", "swir2",
             "ndvi", "savi", "ndmi", "ndwi", "evi", "msi", "ndre",
             "lst", "vv", "vh", "vh_vv",
-        ):
-            if not prov.has_band(date, band):
+        )
+        avail_vars = [band for band in inspect_bands if prov.has_band(date, band)]
+        rec_map: Dict[str, Dict[str, Any]] = {}
+        band_arrays = call_read_bands(
+            prov,
+            date,
+            avail_vars,
+            window=window,
+            records=rec_map,
+            max_workers=services.settings.io_max_workers,
+        )
+        values: Dict[str, Any] = {}
+        quarantined_bands: Dict[str, str] = {}
+        derived_bands: List[str] = []
+        for band in avail_vars:
+            if band not in band_arrays:
                 continue
-            rec: Dict[str, Any] = {}
-            try:
-                v = float(prov.read_band(date, band, window=window, record=rec)[0, 0])
-            except _ProviderError:
-                continue
+            rec = rec_map.get(band, {})
             if rec.get("quarantined"):
                 quarantined_bands[band] = str(rec.get("quarantine_reason") or "quarantined")
                 values[band] = None
@@ -677,6 +692,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             b_meta = scene.bands.get(band)
             if b_meta is not None and getattr(b_meta, "derived", False):
                 derived_bands.append(band)
+            v = float(band_arrays[band][0, 0])
             values[band] = None if not math.isfinite(v) else round(v, 6)
 
         fm = prov.field_mask(date)
@@ -715,6 +731,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         return _json_clean({
             "date": date,
             "sensor": scene.sensor,
+            "sensor_group": scene.sensor_group,
             "acquisition_date": scene.acquisition_date,
             "lon": lon,
             "lat": lat,
@@ -2000,24 +2017,30 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         prov = provider()
         var_list = _parse_variables(variables)
         eff_det = False if blind else include_detection
-        dates = [
-            d for d in prov.scene_dates()
-            if (not date_from or d >= date_from) and (not date_to or d <= date_to)
-        ]
-        observations: List[Dict[str, Any]] = []
-        detection_meta: Optional[Dict[str, Any]] = None
-        for date in dates:
+        dates = filter_scene_dates(prov.scene_dates(), date_from=date_from, date_to=date_to)
+        fl = prov.list_fields()
+        if eff_det and dates:
+            eng = engine()
+            has_opt = any(prov.get_scene(d).sensor_group != "sar" for d in dates)
+            has_sar = any(prov.get_scene(d).sensor_group == "sar" for d in dates)
+            for grp in (("optical",) if has_opt else ()) + (("sar",) if has_sar else ()):
+                try:
+                    eng.temporal_context(grp)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        def _inspect_pixel_date(date: str) -> tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
             scene = prov.get_scene(date)
             rc = prov.pixel_from_lonlat(date, lon, lat)
             entry: Dict[str, Any] = {
                 "date": date,
                 "sensor": scene.sensor,
+                "sensor_group": scene.sensor_group,
                 "acquisition_date": scene.acquisition_date,
             }
             if rc is None:
                 entry.update({"in_scene": False, "values": {v: None for v in var_list}})
-                observations.append(entry)
-                continue
+                return entry, None
             row, col = rc
             window = (row, col, 1, 1)
             entry["in_scene"] = True
@@ -2027,19 +2050,25 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             entry["x"], entry["y"] = round(float(x), 3), round(float(y), 3)
             entry["crs"] = scene.raster.crs
 
+            avail_vars = [name for name in var_list if prov.has_band(date, name)]
+            rec_map: Dict[str, Dict[str, Any]] = {}
+            band_arrays = call_read_bands(
+                prov,
+                date,
+                avail_vars,
+                window=window,
+                records=rec_map,
+                max_workers=1,
+            )
+
             values: Dict[str, Any] = {}
             quarantined_bands: Dict[str, str] = {}
             derived_bands: List[str] = []
             for name in var_list:
-                if not prov.has_band(date, name):
+                if name not in band_arrays:
                     values[name] = None
                     continue
-                rec: Dict[str, Any] = {}
-                try:
-                    v = float(prov.read_band(date, name, window=window, record=rec)[0, 0])
-                except _ProviderError:
-                    values[name] = None
-                    continue
+                rec = rec_map.get(name, {})
                 if rec.get("quarantined"):
                     quarantined_bands[name] = str(rec.get("quarantine_reason") or "quarantined")
                     values[name] = None
@@ -2047,6 +2076,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 b_meta = scene.bands.get(name)
                 if b_meta is not None and getattr(b_meta, "derived", False):
                     derived_bands.append(name)
+                v = float(band_arrays[name][0, 0])
                 values[name] = None if not math.isfinite(v) else round(v, 6)
             entry["values"] = values
             if quarantined_bands:
@@ -2060,23 +2090,33 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
 
             fm = prov.field_mask(date)
             fnum = int(fm[row, col])
-            fl = prov.list_fields()
             entry["field_id"] = fl[fnum - 1].id if 1 <= fnum <= len(fl) else None
 
+            det_meta: Optional[Dict[str, Any]] = None
             if eff_det:
                 try:
                     det = engine().detect(date)
                     entry["detection"] = _patch_evidence(det, row, col)
-                    if detection_meta is None:
-                        detection_meta = {
-                            "engine": "cropstress-detection-ensemble-v1",
-                            "methods": list(det.method_ranks.keys()),
-                            "granularity": f"patch_{det.patch_size}px",
-                        }
+                    det_meta = {
+                        "engine": "cropstress-detection-ensemble-v1",
+                        "methods": list(det.method_ranks.keys()),
+                        "granularity": f"patch_{det.patch_size}px",
+                    }
                 except Exception as exc:  # noqa: BLE001
                     entry["detection"] = None
                     entry["detection_error"] = str(exc)[:200]
-            observations.append(entry)
+            return entry, det_meta
+
+        results = parallel_map_ordered(
+            _inspect_pixel_date,
+            dates,
+            max_workers=services.settings.io_max_workers,
+        )
+        observations: List[Dict[str, Any]] = [item[0] for item in results]
+        detection_meta: Optional[Dict[str, Any]] = next(
+            (item[1] for item in results if item[1] is not None),
+            None,
+        )
 
         try:
             windows = sorted({int(w) for w in weather_windows.split(",") if w.strip() != ""})
@@ -2100,7 +2140,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 pixel_annots.extend(
                     annotations().matching_for_pixel(
                         field_id=o.get("field_id"), pixel_row=o["row"], pixel_col=o["col"],
-                        date=o["date"][:10],
+                        date=o.get("acquisition_date") or parse_acquisition_date(o["date"]) or o["date"][:10],
                     )
                 )
         seen = set()
@@ -2160,16 +2200,18 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         var_list = _parse_variables(variables)
         eff_det = False if blind else include_detection
         eff_qa_mode = qa_mode or services.settings.qa_filter_mode
-        dates = [
-            d for d in prov.scene_dates()
-            if (not date_from or d >= date_from) and (not date_to or d <= date_to)
-        ]
+        dates = filter_scene_dates(prov.scene_dates(), date_from=date_from, date_to=date_to)
 
         series: Dict[str, List[Dict[str, Any]]] = {v: [] for v in var_list}
-        date_rows: List[Dict[str, Any]] = []
         fl = prov.list_fields()
         num = next((i + 1 for i, f in enumerate(fl) if f.id == field_id), None)
-        for date in dates:
+        if eff_det and dates:
+            try:
+                engine().regions_all()
+            except Exception:  # noqa: BLE001
+                pass
+
+        def _inspect_field_date(date: str) -> tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
             scene = prov.get_scene(date)
             fm = prov.field_mask(date)
             field_sel = fm == num if num else np.zeros_like(fm, dtype=bool)
@@ -2180,51 +2222,62 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
             entry: Dict[str, Any] = {
                 "date": date,
                 "sensor": scene.sensor,
+                "sensor_group": scene.sensor_group,
                 "acquisition_date": scene.acquisition_date,
                 "is_sar": scene.is_sar,
                 "n_field_pixels": n_field,
                 "n_valid_pixels": n_valid,
                 "valid_fraction": round(n_valid / n_field, 4) if n_field else None,
             }
+            per_var: Dict[str, Dict[str, Any]] = {}
             if n_field == 0:
                 entry["in_scene"] = False
-                date_rows.append(entry)
                 for v in var_list:
-                    series[v].append({"date": date, "stats": None, "reason": "field not in scene"})
-                continue
+                    per_var[v] = {"date": date, "stats": None, "reason": "field not in scene"}
+                return entry, per_var
+
             entry["in_scene"] = True
             fr, fc = np.nonzero(field_sel)
             r0, r1 = int(fr.min()), int(fr.max()) + 1
             c0, c1 = int(fc.min()), int(fc.max()) + 1
             window = (r0, c0, r1 - r0, c1 - c0)
             local_sel = sel[r0:r1, c0:c1]
+            avail_vars = [v for v in var_list if prov.has_band(date, v)]
+            rec_map: Dict[str, Dict[str, Any]] = {}
+            band_arrays = call_read_bands(
+                prov,
+                date,
+                avail_vars,
+                window=window,
+                records=rec_map,
+                max_workers=1,
+            )
+
             quarantined_bands: Dict[str, str] = {}
             derived_bands: List[str] = []
             for v in var_list:
                 if not prov.has_band(date, v):
-                    series[v].append({"date": date, "stats": None, "reason": "band absent"})
+                    per_var[v] = {"date": date, "stats": None, "reason": "band absent"}
                     continue
-                rec: Dict[str, Any] = {}
-                try:
-                    arr = prov.read_band(date, v, window=window, record=rec)
-                except _ProviderError as exc:
-                    series[v].append({"date": date, "stats": None, "reason": str(exc)[:120]})
+                if v not in band_arrays:
+                    per_var[v] = {"date": date, "stats": None, "reason": "band unreadable"}
                     continue
+                rec = rec_map.get(v, {})
                 if rec.get("quarantined"):
                     reason = str(rec.get("quarantine_reason") or "quarantined")
                     quarantined_bands[v] = reason
-                    series[v].append({"date": date, "stats": None, "reason": reason, "quarantined": True})
+                    per_var[v] = {"date": date, "stats": None, "reason": reason, "quarantined": True}
                     continue
                 b_meta = scene.bands.get(v)
                 is_derived = bool(b_meta is not None and getattr(b_meta, "derived", False))
                 if is_derived:
                     derived_bands.append(v)
-                vals = arr[local_sel]
+                vals = band_arrays[v][local_sel]
                 finite = vals[np.isfinite(vals)]
                 if finite.size == 0:
-                    series[v].append({"date": date, "stats": None, "reason": "no valid observations"})
+                    per_var[v] = {"date": date, "stats": None, "reason": "no valid observations"}
                     continue
-                series[v].append({
+                per_var[v] = {
                     "date": date,
                     "derived": is_derived,
                     "stats": {
@@ -2236,7 +2289,7 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                         "p50": round(float(np.percentile(finite, 50)), 6),
                         "p90": round(float(np.percentile(finite, 90)), 6),
                     },
-                })
+                }
             if quarantined_bands:
                 entry["quarantined_bands"] = quarantined_bands
             if derived_bands:
@@ -2248,7 +2301,18 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 except Exception as exc:  # noqa: BLE001
                     entry["anomaly_regions"] = []
                     entry["detection_error"] = str(exc)[:200]
+            return entry, per_var
+
+        field_results = parallel_map_ordered(
+            _inspect_field_date,
+            dates,
+            max_workers=services.settings.io_max_workers,
+        )
+        date_rows: List[Dict[str, Any]] = []
+        for entry, per_var in field_results:
             date_rows.append(entry)
+            for v in var_list:
+                series[v].append(per_var[v])
 
         try:
             windows = sorted({int(w) for w in weather_windows.split(",") if w.strip() != ""})
@@ -2314,13 +2378,18 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         num = next((i + 1 for i, f in enumerate(fl) if f.id == field_id), None)
         if num is None:
             raise KeyError(f"unknown field: {field_id}")
-        dates = [
-            d for d in prov.scene_dates()
-            if (date_from is None or d >= date_from) and (date_to is None or d <= date_to)
-        ]
+        dates = filter_scene_dates(prov.scene_dates(), date_from=date_from, date_to=date_to)
         canon = {} if blind else engine().regions_all()
-        out: List[Dict[str, Any]] = []
-        for d in dates:
+        target_bands = (
+            ("ndvi", "ndvi_median"),
+            ("ndmi", "ndmi_median"),
+            ("ndre", "ndre_median"),
+            ("vv", "vv_median"),
+            ("vh", "vh_median"),
+            ("vh_vv", "vh_vv_median"),
+        )
+
+        def _qa_mode_date(d: str) -> Dict[str, Any]:
             scene = prov.get_scene(d)
             fm = prov.field_mask(d)
             valid = prov.qa_valid_mask(d, qa_filter_mode=eff_mode)
@@ -2329,27 +2398,48 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 "date": d,
                 "acquisition_date": scene.acquisition_date,
                 "sensor": scene.sensor,
+                "sensor_group": scene.sensor_group,
             }
-            for band, out_key in (
-                ("ndvi", "ndvi_median"),
-                ("ndmi", "ndmi_median"),
-                ("ndre", "ndre_median"),
-                ("vv", "vv_median"),
-                ("vh", "vh_median"),
-                ("vh_vv", "vh_vv_median"),
-            ):
+            present = [b for b, _ in target_bands if b in scene.bands]
+            rec_map: Dict[str, Dict[str, Any]] = {}
+            band_arrays: Dict[str, Any] = {}
+            if present and sel.any():
+                fr, fc = np.nonzero(sel)
+                r0, r1 = int(fr.min()), int(fr.max()) + 1
+                c0, c1 = int(fc.min()), int(fc.max()) + 1
+                window = (r0, c0, r1 - r0, c1 - c0)
+                local_sel = sel[r0:r1, c0:c1]
+                band_arrays = call_read_bands(
+                    prov,
+                    d,
+                    present,
+                    window=window,
+                    records=rec_map,
+                    max_workers=1,
+                )
+            else:
+                local_sel = None
+
+            for band, out_key in target_bands:
                 if band not in scene.bands:
                     if band == "ndvi":
                         row["ndvi_median"] = None
                         row["ndvi_mad"] = None
                     continue
-                rec: Dict[str, Any] = {}
+                if local_sel is None:
+                    row[out_key] = None
+                    if band == "ndvi":
+                        row["ndvi_mad"] = None
+                    continue
+                if band not in band_arrays:
+                    row[out_key] = None
+                    continue
+                rec = rec_map.get(band, {})
+                if rec.get("quarantined"):
+                    row[out_key] = None
+                    continue
                 try:
-                    arr = prov.read_band(d, band, record=rec)
-                    if rec.get("quarantined"):
-                        row[out_key] = None
-                        continue
-                    v = arr[sel]
+                    v = band_arrays[band][local_sel]
                     fin = v[np.isfinite(v)]
                     if fin.size:
                         med = float(np.median(fin))
@@ -2365,8 +2455,13 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
                 row["anomaly_regions"] = len(regs)
                 row["anomaly_types"] = sorted({r.anomaly_type for r in regs})
                 row["max_anomaly_score"] = max((r.score for r in regs), default=None)
-            out.append(row)
-        return out
+            return row
+
+        return parallel_map_ordered(
+            _qa_mode_date,
+            dates,
+            max_workers=services.settings.io_max_workers,
+        )
 
     @app.get("/api/fields/{field_id}/timeseries")
     def field_timeseries_route(
@@ -3113,7 +3208,8 @@ def _scene_layer_png(services, layer: str, date: str, qa_mode: Optional[str] = N
         if cached is not None:
             _SCENE_LAYER_CACHE.move_to_end(key)
             return cached
-    png = services.ctx.evidence.layer_png(layer, date, max_size=2048, qa_mode=eff_mode)
+    regions = services.ctx.detector.regions_for_date(date) if layer == "anomaly" else None
+    png = services.ctx.evidence.layer_png(layer, date, max_size=2048, qa_mode=eff_mode, regions=regions)
     with _SCENE_LAYER_LOCK:
         _SCENE_LAYER_CACHE[key] = png
         while len(_SCENE_LAYER_CACHE) > 24:
