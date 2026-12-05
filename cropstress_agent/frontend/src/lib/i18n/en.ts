@@ -81,7 +81,20 @@ const en = {
     version: 'version',
     download: 'download',
     refresh: 'Refresh',
-    apply: 'Apply'
+    apply: 'Apply',
+    prev: 'Prev',
+    next: 'Next',
+    pageOf: 'Page {page} of {total}',
+    showingRange: 'Showing {start}–{end} of {total}',
+    showAllCount: 'Show all ({count})',
+    showRecent: 'Recent only',
+    showDetails: 'Show details',
+    hideDetails: 'Hide details',
+    allYears: 'All years',
+    yearLabel: 'Year',
+    searchDatePlaceholder: 'Filter date / field…',
+    confirmDelete: 'Confirm delete',
+    flaggedOnly: 'Flagged only'
   },
   health: {
     ok: 'ok',
@@ -456,7 +469,23 @@ const en = {
     persistentMaxStreak: 'Max streak (acquisitions)',
     persistentScoreMean: 'Mean ensemble score',
     persistentPixelHotspots: 'Hotspot pixels (≥20% flagged)',
-    persistentUnavailable: 'Persistent summary unavailable or archive unconfigured.'
+    persistentUnavailable: 'Persistent summary unavailable or archive unconfigured.',
+    dataCategoryLabel: 'Data category',
+    catAll: 'All ({count})',
+    catOptical: 'Optical · HLS ({count})',
+    catSar: 'SAR · S1 ({count})',
+    badgeOptical: 'Optical',
+    badgeSar: 'SAR',
+    crossDateCat: 'Category',
+    catBreakdown: 'Optical: {optical} · SAR: {sar}',
+    jumpToLabel: '✎ Label in this view',
+    qaValidShort: '✓ Valid',
+    qaFlaggedShort: '✗ Flagged',
+    qaNoneShort: 'No obs',
+    noScenesInCategory: 'No acquisitions in this category',
+    crossDateSummary: '{count} scenes · selected {date}',
+    collapsedRowsSummary: '{count} row(s)',
+    noYearsMatch: 'No observations match the selected year or sensor.'
   },
   workspace: {
     title: 'Anomaly Detection',
@@ -501,7 +530,9 @@ const en = {
     syntheticDataNote: 'The displayed regions come from seeded synthetic demonstration data. ',
     realDataNote: 'The displayed regions come from real archived observations. ',
     unknownDataNote: 'Dataset provenance is currently unknown; no synthetic or real claim is made. ',
-    unsupervisedNote: 'Regions are unsupervised statistical findings — not diagnosed causes.'
+    unsupervisedNote: 'Regions are unsupervised statistical findings — not diagnosed causes.',
+    showEmptyDates: 'Show empty dates ({count})',
+    hideEmptyDates: 'Regions only ({count})'
   },
   annotations: {
     title: 'Annotation Management',
@@ -778,7 +809,9 @@ const en = {
     weatherTimeout: 'Weather timeout (s)',
     weatherMaxAge: 'Weather cache max age (days)',
     providerGeodataengine: 'geodataengine (real HLS / S1 archive)',
-    providerMock: 'mock (synthetic demo dataset)'
+    providerMock: 'mock (synthetic demo dataset)',
+    ioMaxWorkers: 'Parallel raster I/O workers (0 = auto)',
+    ioMaxWorkersNote: 'CPU-bounded parallel worker count for raster reads (0 auto-selects 2–6 workers; 1–16 sets an explicit limit).'
   }
 } as const;
 

@@ -75,7 +75,20 @@ const fa: Messages = {
     version: 'نسخه',
     download: 'بارگیری',
     refresh: 'تازه‌سازی',
-    apply: 'اعمال'
+    apply: 'اعمال',
+    prev: 'قبلی',
+    next: 'بعدی',
+    pageOf: 'صفحهٔ {page} از {total}',
+    showingRange: 'نمایش {start}–{end} از {total}',
+    showAllCount: 'نمایش همه ({count})',
+    showRecent: 'فقط اخیر',
+    showDetails: 'نمایش جزئیات',
+    hideDetails: 'پنهان‌کردن جزئیات',
+    allYears: 'همهٔ سال‌ها',
+    yearLabel: 'سال',
+    searchDatePlaceholder: 'جست‌وجوی تاریخ / قطعه…',
+    confirmDelete: 'تأیید حذف',
+    flaggedOnly: 'فقط نشانه‌دارها'
   },
   health: {
     ok: 'سالم',
@@ -450,7 +463,23 @@ const fa: Messages = {
     persistentMaxStreak: 'بیشینهٔ تداوم (تصویربرداری)',
     persistentScoreMean: 'میانگین امتیاز هم‌نشست',
     persistentPixelHotspots: 'پیکسل‌های کانونی (≥۲۰٪ پرچم‌خورده)',
-    persistentUnavailable: 'خلاصهٔ ماندگاری در دسترس نیست یا بایگانی پیکربندی نشده است.'
+    persistentUnavailable: 'خلاصهٔ ماندگاری در دسترس نیست یا بایگانی پیکربندی نشده است.',
+    dataCategoryLabel: 'دستهٔ داده',
+    catAll: 'همه ({count})',
+    catOptical: 'اپتیکال · HLS ({count})',
+    catSar: 'رادار · S1 ({count})',
+    badgeOptical: 'اپتیکال',
+    badgeSar: 'رادار',
+    crossDateCat: 'دسته',
+    catBreakdown: 'اپتیکال: {optical} · رادار: {sar}',
+    jumpToLabel: '✎ برچسب‌گذاری در همین نما',
+    qaValidShort: '✓ معتبر',
+    qaFlaggedShort: '✗ پرچم‌خورده',
+    qaNoneShort: 'بدون مشاهده',
+    noScenesInCategory: 'هیچ تصویربرداری در این دسته نیست',
+    crossDateSummary: '{count} صحنه · انتخاب‌شده: {date}',
+    collapsedRowsSummary: '{count} سطر',
+    noYearsMatch: 'هیچ مشاهده‌ای با سال یا حسگر انتخاب‌شده همخوان نیست.'
   },
   workspace: {
     title: 'کشف ناهنجاری',
@@ -495,7 +524,9 @@ const fa: Messages = {
     syntheticDataNote: 'نواحی نمایشی از دادهٔ نمایشی مصنوعی بذردار می‌آیند. ',
     realDataNote: 'نواحی نمایشی از مشاهدات واقعی بایگانی‌شده می‌آیند. ',
     unknownDataNote: 'منشأ مجموعه‌داده اکنون نامشخص است؛ هیچ ادعایی دربارهٔ مصنوعی یا واقعی‌بودن آن نمی‌شود. ',
-    unsupervisedNote: 'نواحی یافته‌های آماری بدون‌نظارت‌اند — نه علت‌های تشخیص‌داده‌شده.'
+    unsupervisedNote: 'نواحی یافته‌های آماری بدون‌نظارت‌اند — نه علت‌های تشخیص‌داده‌شده.',
+    showEmptyDates: 'نمایش تاریخ‌های بدون ناحیه ({count})',
+    hideEmptyDates: 'فقط تاریخ‌های دارای ناحیه ({count})'
   },
   annotations: {
     title: 'مدیریت حاشیه‌نویسی',
@@ -772,7 +803,9 @@ const fa: Messages = {
     weatherTimeout: 'مهلت زمانی سرویس هوا (ثانیه)',
     weatherMaxAge: 'بیشینهٔ عمر حافظهٔ موقت هوا (روز)',
     providerGeodataengine: 'geodataengine (بایگانی واقعی HLS / S1)',
-    providerMock: 'mock (مجموعه‌دادهٔ نمایشی مصنوعی)'
+    providerMock: 'mock (مجموعه‌دادهٔ نمایشی مصنوعی)',
+    ioMaxWorkers: 'رشته‌های هم‌زمان خواندن تصویر (۰ = خودکار)',
+    ioMaxWorkersNote: 'شمار رشته‌های موازی محدود به پردازنده برای خواندن تصاویر (۰ به‌طور خودکار ۲ تا ۶ رشته برمی‌گزیند؛ ۱ تا ۱۶ سقف دستی تعیین می‌کند).'
   }
 };
 

@@ -105,6 +105,37 @@ class GeoDataProvider(ABC):
             out[band] = self.read_band(date, band, window=window)
         return out
 
+    def read_bands(
+        self,
+        date: str,
+        bands: Sequence[str],
+        window: Optional[Window] = None,
+        records: Optional[Dict[str, dict]] = None,
+        max_workers: Optional[int] = None,
+    ) -> Dict[str, BandArray]:
+        """Read multiple bands for a single ``(date, window)``.
+
+        Subclasses (such as ``GeoDataEngineAdapter``) override this to read each
+        physical source TIFF only once and compute derived indices in memory.
+        Callers that are already parallelizing across dates may pass
+        ``max_workers=1`` to prevent nested thread pools.
+        Missing bands are skipped cleanly rather than raising.
+        """
+        out: Dict[str, BandArray] = {}
+        scene = self.get_scene(date)
+        for band in bands:
+            if band not in scene.bands:
+                continue
+            rec: Dict[str, object] = {}
+            try:
+                arr = self.read_band(date, band, window=window, record=rec)
+            except ProviderError:
+                continue
+            out[band] = arr
+            if records is not None:
+                records[band] = rec
+        return out
+
     def available_bands(self, date: str) -> List[str]:
         return self.get_scene(date).band_names
 

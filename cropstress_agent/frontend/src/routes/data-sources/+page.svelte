@@ -6,6 +6,7 @@
 
   let ds: any = null;
   let error = '';
+  let showAllQa = false;
 
   onMount(async () => {
     try { ds = await api.dataSources(); }
@@ -70,13 +71,20 @@
               : Object.keys(ds.qa?.known_conventions || {})).join(', ') || '—'
           })}
         </div>
-        <div class="max-h-40 overflow-y-auto text-[11px] font-mono">
-          {#each qaScenes() as [date, conv]}
+        {@const allQa = qaScenes()}
+        {@const visibleQa = showAllQa ? allQa : allQa.slice(-10)}
+        <div class="max-h-48 overflow-y-auto text-[11px] font-mono">
+          {#each visibleQa as [date, conv]}
             <div class="flex justify-between border-t border-border/40 py-0.5">
               <span>{date}</span><span class="text-txt">{conv}</span>
             </div>
           {/each}
         </div>
+        {#if allQa.length > 10}
+          <button class="btn-ghost !px-2 !py-0.5 text-[10px] mt-1" on:click={() => (showAllQa = !showAllQa)}>
+            {showAllQa ? $t('common.showRecent') : $t('common.showAllCount', { count: allQa.length })}
+          </button>
+        {/if}
         <div class="text-[10px] text-dim mt-1">{$t('dataSources.qaNote')}</div>
       </div>
 

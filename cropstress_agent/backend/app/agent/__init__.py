@@ -96,6 +96,7 @@ class AgentServices:
             "qa_convention",
             "data_product",
             "demo_data_root",
+            "io_max_workers",
         )
         provider_changed = any(
             getattr(self.settings, k, None) != getattr(new_settings, k, None)

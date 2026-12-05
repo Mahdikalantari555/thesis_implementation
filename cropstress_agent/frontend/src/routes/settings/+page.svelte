@@ -23,7 +23,7 @@
   });
 
   const BOOL_KEYS = new Set(['vision_enabled', 'weather_enabled']);
-  const NUM_KEYS = new Set(['max_agent_steps', 'weather_timeout_s', 'weather_max_age_days']);
+  const NUM_KEYS = new Set(['io_max_workers', 'max_agent_steps', 'weather_timeout_s', 'weather_max_age_days']);
   // Runtime key → locale key. Keys are backend identifiers and stay verbatim.
   const LABELS: Record<string, string> = {
     data_provider: 'settings.dataProvider',
@@ -32,6 +32,7 @@
     qa_convention: 'settings.qaConvention',
     qa_filter_mode: 'settings.qaFilterMode',
     data_product: 'settings.dataProduct',
+    io_max_workers: 'settings.ioMaxWorkers',
     weather_enabled: 'settings.weatherEnabled',
     weather_timeout_s: 'settings.weatherTimeout',
     weather_max_age_days: 'settings.weatherMaxAge',
@@ -79,7 +80,7 @@
       // clicked Save first, and the test must exercise the typed URL/key.
       const values: Record<string, any> = {};
       for (const [k, v] of Object.entries(draft)) {
-        values[k] = BOOL_KEYS.has(k) ? !!v : k === 'max_agent_steps' ? Number(v) : v;
+        values[k] = BOOL_KEYS.has(k) ? !!v : NUM_KEYS.has(k) ? Number(v) : v;
       }
       testResult = await api.testLlm(values);
     }
@@ -140,7 +141,17 @@
             </select>
             <p class="text-[11px] text-dim mt-1">{$t('settings.qaNote')}</p>
           {:else if NUM_KEYS.has(key)}
-            <input id="setting-{key}" class="input w-32 font-mono text-xs" type="number" min="1" max="365" bind:value={draft[key]} />
+            <input
+              id="setting-{key}"
+              class="input w-32 font-mono text-xs"
+              type="number"
+              min={key === 'io_max_workers' ? 0 : 1}
+              max={key === 'io_max_workers' ? 16 : 365}
+              bind:value={draft[key]}
+            />
+            {#if key === 'io_max_workers'}
+              <p class="text-[11px] text-dim mt-1">{$t('settings.ioMaxWorkersNote')}</p>
+            {/if}
           {:else}
             <input id="setting-{key}" class="input w-full font-mono text-xs" bind:value={draft[key]} placeholder={String(settings[key] ?? '')} />
           {/if}

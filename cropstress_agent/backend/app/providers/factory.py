@@ -98,6 +98,7 @@ def create_provider(settings: Settings) -> GeoDataProvider:
             qa_convention=(settings.qa_convention or None),
             qa_filter_mode=(settings.qa_filter_mode or "flags_only"),
             product=(settings.data_product or None),
+            io_max_workers=settings.io_max_workers,
         )
         log.info("Data provider: GeoDataEngineAdapter @ %s", root)
         return provider

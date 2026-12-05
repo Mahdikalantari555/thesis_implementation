@@ -229,9 +229,6 @@ class EvidenceRenderer:
         settings = load_settings()
         self.root = Path(evidence_dir) if evidence_dir else settings.evidence_dir
         self.root.mkdir(parents=True, exist_ok=True)
-        # Shared, disk-cached AnomalyEngine. When unset, the anomaly layer would
-        # build a cache-less engine and recompute the whole archive per request.
-        self.engine = None
 
     # --------------------------------------------------------------- #
     # Layer previews
@@ -244,6 +241,7 @@ class EvidenceRenderer:
         field_id: Optional[str] = None,
         max_size: int = 1024,
         qa_mode: Optional[str] = None,
+        regions: Optional[List[AnomalyRegion]] = None,
     ) -> bytes:
         """Render a named map layer to PNG bytes."""
         arrs: Dict[str, np.ndarray] = {}
@@ -305,7 +303,7 @@ class EvidenceRenderer:
             valid = np.isfinite(lst)
             rgb = _colormap(_to_index(lst, 285.0, 315.0), LST_LUT, valid)
         elif layer == "anomaly":
-            rgb = self._anomaly_rgb(date)
+            rgb = self._anomaly_rgb(date, regions=regions)
         else:
             raise ValueError(f"unknown layer: {layer}")
 
@@ -322,12 +320,15 @@ class EvidenceRenderer:
         img.save(buf, format="PNG", optimize=True)
         return buf.getvalue()
 
-    def _anomaly_rgb(self, date: str) -> np.ndarray:
-        """Anomaly heatmap from cached canonical regions (tile-safe, fast)."""
-        from ..detection.engine import AnomalyEngine
+    def _anomaly_rgb(
+        self, date: str, regions: Optional[List[AnomalyRegion]] = None
+    ) -> np.ndarray:
+        """Anomaly heatmap from canonical regions (uses supplied regions or computes via engine)."""
+        if regions is None:
+            from ..detection.engine import AnomalyEngine
 
-        engine = self.engine or AnomalyEngine(self.provider)
-        regions = engine.regions_for_date(date)
+            engine = AnomalyEngine(self.provider)
+            regions = engine.regions_for_date(date)
         scene = self.provider.get_scene(date)
         rgb = np.zeros((scene.raster.height, scene.raster.width, 3), dtype=np.uint8)
         rgb[:] = (10, 14, 20)
@@ -339,13 +340,23 @@ class EvidenceRenderer:
     ) -> None:
         if not regions:
             return
+        from ..science.spatial import lonlat_to_xy, to_affine
+
         img = Image.fromarray(rgb, "RGB")
         draw = ImageDraw.Draw(img, "RGBA")
         scene = self.provider.get_scene(regions[0].date)
-        west, south, east, north = scene.raster.bounds
-        W, H = scene.raster.width, scene.raster.height
+        meta = scene.raster
+        if meta is None:
+            return
+        west, south, east, north = meta.bounds
+        W, H = meta.width, meta.height
+        inv_aff = ~to_affine(meta.transform) if getattr(meta, "transform", None) else None
 
         def px(lon: float, lat: float) -> Tuple[float, float]:
+            if inv_aff is not None:
+                x_s, y_s = lonlat_to_xy(meta.crs, lon, lat)
+                col_f, row_f = inv_aff @ (x_s, y_s)
+                return float(col_f), float(row_f)
             x = (lon - west) / (east - west) * W
             y = (north - lat) / (north - south) * H
             return x, y
@@ -373,24 +384,35 @@ class EvidenceRenderer:
 
     def field_crop(self, date: str, layer: str, field_id: str, pad: int = 24) -> Image.Image:
         from shapely.geometry import shape as _shape
+        from ..science.spatial import lonlat_to_xy, to_affine
 
         field = self.provider.get_field(field_id)
         scene = self.provider.get_scene(date)
-        west, south, east, north = scene.raster.bounds
+        meta = scene.raster
+        west, south, east, north = meta.bounds
         minx, miny, maxx, maxy = _shape(field.geometry).bounds
-        W, H = scene.raster.width, scene.raster.height
+        W, H = meta.width, meta.height
+        inv_aff = ~to_affine(meta.transform) if getattr(meta, "transform", None) else None
 
         def to_px(lon, lat):
+            if inv_aff is not None:
+                xs, ys = lonlat_to_xy(meta.crs, lon, lat)
+                cf, rf = inv_aff @ (xs, ys)
+                return int(round(cf)), int(round(rf))
             x = int((lon - west) / (east - west) * W)
             y = int((north - lat) / (north - south) * H)
             return x, y
 
-        x0, y1 = to_px(minx, miny)
-        x1, y0 = to_px(maxx, maxy)
-        x0 = max(0, x0 - pad)
-        y0 = max(0, y0 - pad)
-        x1 = min(W, x1 + pad)
-        y1 = min(H, y1 + pad)
+        corners = [
+            to_px(minx, miny),
+            to_px(maxx, maxy),
+            to_px(minx, maxy),
+            to_px(maxx, miny),
+        ]
+        x0 = max(0, min(c[0] for c in corners) - pad)
+        y0 = max(0, min(c[1] for c in corners) - pad)
+        x1 = min(W, max(c[0] for c in corners) + pad)
+        y1 = min(H, max(c[1] for c in corners) + pad)
         png = self.layer_png(layer, date, max_size=4096)
         import io
 

@@ -33,6 +33,7 @@ import numpy as np
 
 from ..logging_conf import get_logger
 from ..providers.base import GeoDataProvider
+from ..providers.parallel import call_read_bands, resolve_io_workers
 from ..providers.models import parse_acquisition_date
 from ..science import cycle_extraction as ce
 from ..science.resampler import canonical_optical_anchor, reproject_to_reference
@@ -372,7 +373,7 @@ class PixelRecordSet:
     METHODS = ("phenology_robust_z", "isolation_forest", "ssl_temporal_ae", "olmoearth_phase_if")
 
     __slots__ = (
-        "scene_dates", "acq_dates", "scene_sensors", "field_ids", "rows", "cols", "lons", "lats",
+        "scene_dates", "acq_dates", "scene_sensors", "scene_sensor_groups", "field_ids", "rows", "cols", "lons", "lats",
         "t", "p", "tau", "cycle_id", "qa_valid", "ranks", "ensemble", "persistent", "flagged", "qa_mode",
     )
 
@@ -382,6 +383,7 @@ class PixelRecordSet:
         scene_dates: Sequence[str],
         acq_dates: Sequence[str],
         scene_sensors: Sequence[str],
+        scene_sensor_groups: Sequence[str],
         field_ids: Sequence[str],
         rows: np.ndarray,
         cols: np.ndarray,
@@ -401,6 +403,7 @@ class PixelRecordSet:
         self.scene_dates = list(scene_dates)
         self.acq_dates = list(acq_dates)
         self.scene_sensors = list(scene_sensors)
+        self.scene_sensor_groups = list(scene_sensor_groups)
         self.field_ids = list(field_ids)
         self.rows = np.asarray(rows)
         self.cols = np.asarray(cols)
@@ -428,6 +431,7 @@ class PixelRecordSet:
             "date": self.scene_dates[t],
             "acquisition_date": self.acq_dates[t],
             "sensor": self.scene_sensors[t],
+            "sensor_group": self.scene_sensor_groups[t],
             "field_id": self.field_ids[p],
             "row": int(self.rows[p]),
             "col": int(self.cols[p]),
@@ -488,7 +492,7 @@ class PixelRecordSet:
         return out
 
     _ROW_TEMPLATE = (
-        '{"date": %s, "acquisition_date": %s, "sensor": %s, "field_id": %s, "row": %s, "col": %s, '
+        '{"date": %s, "acquisition_date": %s, "sensor": %s, "sensor_group": %s, "field_id": %s, "row": %s, "col": %s, '
         '"lon": %s, "lat": %s, "tau": %s, "cycle_id": %s, "qa_valid": %s, "qa_mode": %s, '
         '"scores": {"phenology_robust_z": %s, "isolation_forest": %s, "ssl_temporal_ae": %s, '
         '"olmoearth_phase_if": %s}, "ensemble_score": %s, "persistent_pixel_score": %s, "flagged": %s}\n'
@@ -512,6 +516,7 @@ class PixelRecordSet:
         scene = [json.dumps(v) for v in self.scene_dates]
         acq = [json.dumps(v) for v in self.acq_dates]
         sensor = [json.dumps(v) for v in self.scene_sensors]
+        group = [json.dumps(v) for v in self.scene_sensor_groups]
         field = [json.dumps(v) for v in self.field_ids]
         qa_mode = json.dumps(self.qa_mode)
         tmpl = self._ROW_TEMPLATE
@@ -523,7 +528,8 @@ class PixelRecordSet:
             lines = [
                 tmpl % parts
                 for parts in zip(
-                    [scene[i] for i in t], [acq[i] for i in t], [sensor[i] for i in t], [field[i] for i in p],
+                    [scene[i] for i in t], [acq[i] for i in t], [sensor[i] for i in t], [group[i] for i in t],
+                    [field[i] for i in p],
                     [str(int(v)) for v in self.rows[p]],
                     [str(int(v)) for v in self.cols[p]],
                     fnum([self.lons[i] for i in p]),
@@ -552,6 +558,7 @@ class PixelRecordSet:
 _EXTRACTION_SOURCE_FILES = (
     "detection/benchmark.py",
     "providers/geodataengine.py",
+    "providers/parallel.py",
     "science/calibration.py",
     "science/indices.py",
     "science/qa.py",
@@ -685,7 +692,7 @@ class MultiMethodBenchmarkRunner:
         field_ids: Optional[Sequence[str]] = None,
         max_dates: Optional[int] = None,
         ssl_epochs: int = 25,
-        workers: int = 1,
+        workers: Optional[int] = None,
         progress: Optional[Callable[[Dict[str, Any]], None]] = None,
         cache_dir: Optional[Path | str] = None,
         resume: bool = False,
@@ -693,7 +700,8 @@ class MultiMethodBenchmarkRunner:
         """Compute per-pixel per-date scores (M1..M4) and whole-timeseries farm persistence.
 
         ``workers > 1`` loads scenes on a thread pool; the result is identical to
-        ``workers = 1``. ``progress`` receives stage and per-scene records.
+        ``workers = 1``. Not given, it follows the provider's ``io_max_workers``.
+        ``progress`` receives stage and per-scene records.
         ``resume`` reuses the extraction cache under ``cache_dir`` only when its
         key (inputs + source fingerprint) matches.
         """
@@ -763,6 +771,7 @@ class MultiMethodBenchmarkRunner:
         n_px = int(rows.size)
         scene_dates = [sc.date for sc in scenes]
         scene_sensors = [str(sc.sensor or sc.extra.get("sensor") or "unknown") for sc in scenes]
+        scene_sensor_groups = [str(sc.sensor_group) for sc in scenes]
 
         def _extract_scene(t: int) -> Tuple[np.ndarray, np.ndarray]:
             """Read scene ``t`` onto the field pixels: returns (qa_valid[t], X[t])."""
@@ -783,17 +792,30 @@ class MultiMethodBenchmarkRunner:
                 logger.warning("QA mask alignment failed for %s: %r", sc.date, exc)
                 return q_t, x_t
 
+            present_bands = [b for b in feat_names if b in sc.bands and sc.raster is not None]
+            recs: Dict[str, Dict[str, Any]] = {}
+            band_arrays: Dict[str, np.ndarray] = {}
+            try:
+                # One read per physical TIFF; scenes are the unit of parallelism here,
+                # so the band reads inside a scene get no pool of their own.
+                band_arrays = (
+                    call_read_bands(
+                        self.provider, sc.date, present_bands, records=recs, max_workers=1
+                    )
+                    if present_bands
+                    else {}
+                )
+            except Exception as exc:
+                logger.warning("Band read failed for %s: %r", sc.date, exc)
             for j, band in enumerate(feat_names):
-                if band not in sc.bands or sc.raster is None:
+                if band not in band_arrays or sc.raster is None:
                     continue
-                rec: Dict[str, Any] = {}
+                if band == "lwir11" and recs.get(band, {}).get("quarantined"):
+                    continue
                 try:
-                    arr = self.provider.read_band(sc.date, band, record=rec)
-                    if band == "lwir11" and rec.get("quarantined"):
-                        continue
                     is_sar = band in ("vv", "vh", "vh_vv")
                     aligned = reproject_to_reference(
-                        arr, sc.raster, anchor, resampling_mode="bilinear", sar_db=is_sar
+                        band_arrays[band], sc.raster, anchor, resampling_mode="bilinear", sar_db=is_sar
                     )
                     x_t[:, j] = np.where(q_t, aligned[rows, cols], np.nan)
                 except Exception:
@@ -815,7 +837,11 @@ class MultiMethodBenchmarkRunner:
         # up with its cube (a missed cache is recomputed and then saved).
         cache_info: Dict[str, Any] = {"key": key[:16], "lookup": "not_requested", "status": "disabled"}
         cache_path = Path(cache_dir) / f"extract_{key[:16]}.npz" if cache_dir else None
-        n_workers = max(1, min(int(workers), n_dates))
+        if workers is None:
+            # Not given: the provider's I/O setting (0 or None = CPU-bounded default).
+            n_workers = max(1, min(resolve_io_workers(getattr(self.provider, "io_max_workers", None)), n_dates))
+        else:
+            n_workers = max(1, min(int(workers), n_dates))
 
         X = qa_valid = None
         if cache_path is not None and resume:
@@ -1119,6 +1145,7 @@ class MultiMethodBenchmarkRunner:
             scene_dates=scene_dates,
             acq_dates=acq_dates,
             scene_sensors=scene_sensors,
+            scene_sensor_groups=scene_sensor_groups,
             field_ids=px_field_ids,
             rows=np.asarray(rows),
             cols=np.asarray(cols),

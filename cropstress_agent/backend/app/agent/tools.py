@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Type
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ..logging_conf import get_logger
+from ..providers.models import filter_scene_dates
 
 logger = get_logger("agent.tools")
 
@@ -216,9 +217,7 @@ def build_registry(ctx: Any) -> ToolRegistry:
     # 4 -------------------------------------------------------------- #
     def _field_stats(a: FieldDatesInput) -> Dict[str, Any]:
         field = ctx.provider.get_field(a.field_id)
-        dates = [d for d in ctx.provider.scene_dates()
-                 if (a.date_from is None or d >= a.date_from)
-                 and (a.date_to is None or d <= a.date_to)]
+        dates = filter_scene_dates(ctx.provider.scene_dates(), date_from=a.date_from, date_to=a.date_to)
         rows = []
         n_ok = 0
         for d in dates:

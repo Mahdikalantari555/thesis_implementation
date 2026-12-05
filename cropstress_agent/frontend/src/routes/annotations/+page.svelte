@@ -5,8 +5,10 @@
    * interpretations — never causal diagnoses, never algorithm-generated.
    */
   import { onMount } from 'svelte';
+  import PaginationBar from '$lib/components/PaginationBar.svelte';
   import { api, fmt, LABEL_COLORS, STATUS_COLORS, labelKey, statusKey } from '$lib/api';
   import { t, msg as tr, dynamicKey } from '$lib/i18n';
+  import { paginateSlice } from '$lib/expertUtils';
 
   let taxonomy: any = { labels: [], causes: [] };
   let fields: any[] = [];
@@ -14,6 +16,7 @@
   let count = 0;
   let loading = false;
   let error = '';
+  let page = 1;
 
   let filters = {
     label: '', status: '', entity_type: '', annotator: '', field_id: '',
@@ -42,10 +45,13 @@
       const res = await api.annotations({ ...filters, limit: filters.limit });
       rows = res.annotations || [];
       count = res.count ?? rows.length;
+      page = 1;
     } catch (e: any) {
       error = e.message;
     } finally { loading = false; }
   }
+
+  $: pagedRows = paginateSlice(rows, page, 15);
 
   async function toggleDetail(id: string) {
     if (expanded[id]) { delete expanded[id]; expanded = { ...expanded }; return; }
@@ -161,7 +167,7 @@
         </tr>
       </thead>
       <tbody class="font-mono">
-        {#each rows as a (a.id)}
+        {#each pagedRows.rows as a (a.id)}
           <tr class="border-b border-border/50 align-top">
             <td class="p-2">
               <span class="chip" style="background:{LABEL_COLORS[a.label] || '#475569'}22; color:{LABEL_COLORS[a.label] || '#94a3b8'}; border-color:{LABEL_COLORS[a.label] || '#475569'}55">
@@ -267,6 +273,16 @@
         {/each}
       </tbody>
     </table>
+    <div class="px-3 pb-2 border-t border-border/50">
+      <PaginationBar
+        page={pagedRows.page}
+        totalPages={pagedRows.totalPages}
+        startIdx={pagedRows.startIdx}
+        endIdx={pagedRows.endIdx}
+        total={pagedRows.total}
+        on:change={(e) => (page = e.detail)}
+      />
+    </div>
   </div>
 
   <div class="text-[11px] text-dim">

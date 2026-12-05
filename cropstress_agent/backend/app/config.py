@@ -111,9 +111,10 @@ class Settings:
     vision_api_key: str = ""
     vision_model: str = ""
 
-    # Agent
+    # Agent & parallel I/O
     max_agent_steps: int = 14
     precompute_anomalies: bool = True
+    io_max_workers: int = 0  # 0 = auto CPU-bounded default (2..6 workers)
 
     # Scientific QA (empty = auto-resolve per dataset; see app.science.qa)
     qa_convention: str = ""
@@ -167,6 +168,7 @@ class Settings:
             vision_model=_env("VISION_MODEL", ""),
             max_agent_steps=_env_int("MAX_AGENT_STEPS", 14),
             precompute_anomalies=_env_bool("PRECOMPUTE_ANOMALIES", True),
+            io_max_workers=_env_int("IO_MAX_WORKERS", 0),
             qa_convention=_env("QA_CONVENTION", ""),
             qa_filter_mode=(_env("QA_FILTER_MODE", "flags_only") or "flags_only").lower(),
             data_product=_env("DATA_PRODUCT", ""),
@@ -257,6 +259,8 @@ class Settings:
 
         if not (1 <= self.max_agent_steps <= 40):
             problems.append("MAX_AGENT_STEPS must be between 1 and 40.")
+        if not (0 <= self.io_max_workers <= 16):
+            problems.append("IO_MAX_WORKERS must be between 0 (auto) and 16.")
         if not (1 <= self.port <= 65535):
             problems.append("PORT must be between 1 and 65535.")
         if self.log_level not in LOG_LEVELS:
@@ -358,6 +362,7 @@ RUNTIME_SETTING_KEYS = (
     "vision_api_key",
     "vision_model",
     "max_agent_steps",
+    "io_max_workers",
     "log_level",
 )
 

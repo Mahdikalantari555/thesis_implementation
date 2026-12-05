@@ -3,10 +3,13 @@
   import { api, TYPE_COLORS, fmt, typeKey } from '$lib/api';
   import { t, dynamicKey } from '$lib/i18n';
   import { health, providerProvenance } from '$lib/provider';
+  import { sparklineAxisTicks } from '$lib/expertUtils';
 
   let overview: any = null;
   let error = '';
   let loading = true;
+  let showAllFlagged = false;
+  let showAllQuality = false;
 
   onMount(async () => {
     try {
@@ -145,19 +148,28 @@
       </div>
 
       <!-- flagged by date -->
+      {@const flaggedEntries = Object.entries(overview.flagged_by_date || {})}
+      {@const visibleFlagged = showAllFlagged ? flaggedEntries : flaggedEntries.slice(-8)}
       <div class="panel p-4 lg:col-span-2">
-        <div class="flex justify-between items-center mb-2">
+        <div class="flex justify-between items-center mb-2 gap-2 flex-wrap">
           <h2 class="text-sm font-medium">{$t('overview.flaggedByDate')}</h2>
-          <span class="text-[11px] text-dim font-mono">{$t('overview.ensembleLocal')}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-dim font-mono">{$t('overview.ensembleLocal')}</span>
+            {#if flaggedEntries.length > 8}
+              <button class="btn-ghost !px-2 !py-0.5 text-[11px]" on:click={() => (showAllFlagged = !showAllFlagged)}>
+                {showAllFlagged ? $t('common.showRecent') : $t('common.showAllCount', { count: flaggedEntries.length })}
+              </button>
+            {/if}
+          </div>
         </div>
         {@html spark(Object.values(overview.flagged_by_date || {}))}
         <div class="flex justify-between text-[10px] text-dim font-mono mt-1">
-          {#each Object.keys(overview.flagged_by_date || {}) as d, i}
-            {#if i % 2 === 0}<span>{d.slice(5)}</span>{/if}
+          {#each sparklineAxisTicks(Object.keys(overview.flagged_by_date || {})) as tick}
+            <span>{tick}</span>
           {/each}
         </div>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-4">
-          {#each Object.entries(overview.flagged_by_date || {}) as [d, n]}
+          {#each visibleFlagged as [d, n]}
             <div class="bg-bg rounded border border-border px-2.5 py-2 flex justify-between text-xs">
               <span class="text-dim font-mono">{d}</span>
               <span class="font-mono">{n}</span>
@@ -168,15 +180,24 @@
     </div>
 
     <!-- quality flags -->
+    {@const allQualityFlags = overview.quality_flags || []}
+    {@const visibleQualityFlags = showAllQuality ? allQualityFlags : allQualityFlags.slice(-8)}
     <div class="grid md:grid-cols-2 gap-4">
       <div class="panel p-4">
-        <h2 class="text-sm font-medium mb-3">{$t('overview.sceneQuality')}</h2>
-        {#if (overview.quality_flags || []).length === 0}
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-medium">{$t('overview.sceneQuality')}</h2>
+          {#if allQualityFlags.length > 8}
+            <button class="btn-ghost !px-2 !py-0.5 text-[11px]" on:click={() => (showAllQuality = !showAllQuality)}>
+              {showAllQuality ? $t('common.showRecent') : $t('common.showAllCount', { count: allQualityFlags.length })}
+            </button>
+          {/if}
+        </div>
+        {#if allQualityFlags.length === 0}
           <div class="text-xs text-dim">{$t('overview.allClear')}</div>
         {/if}
-        <div class="space-y-2">
-          {#each overview.quality_flags || [] as q}
-            <div class="flex items-center justify-between bg-bg border border-border rounded px-3 py-2 text-xs">
+        <div class="space-y-2 max-h-80 overflow-y-auto">
+          {#each visibleQualityFlags as q}
+            <div class="flex items-center justify-between bg-bg border border-border rounded px-3 py-2 text-xs gap-2">
               <span class="font-mono">{q.date}</span>
               <span class="chip {q.validity_state === 'clear' && !q.missing_fields?.length ? 'bg-accent/10 text-accent' : 'bg-warn/10 text-warn'} border border-current/30">{q.flag}</span>
               <span class="text-dim">

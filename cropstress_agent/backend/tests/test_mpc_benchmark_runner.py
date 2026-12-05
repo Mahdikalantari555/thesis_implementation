@@ -63,7 +63,8 @@ class _FakeProvider:
             bands = SAR if sensor == "S1" else OPTICAL
             self._scenes.append(
                 SimpleNamespace(
-                    date=date, sensor=sensor, extra={}, raster=grids[sensor],
+                    date=date, sensor=sensor, sensor_group="sar" if sensor == "S1" else "optical",
+                    extra={}, raster=grids[sensor],
                     bands={b: object() for b in bands},
                 )
             )
@@ -88,6 +89,15 @@ class _FakeProvider:
         if date in self._fail_qa_on:
             raise RuntimeError("qa band unreadable")
         return np.ones((H, W), dtype=bool)
+
+    def read_bands(self, date, bands, window=None, records=None):
+        out = {}
+        for band in bands:
+            rec = {}
+            out[band] = self.read_band(date, band, record=rec)
+            if records is not None:
+                records[band] = rec
+        return out
 
     def read_band(self, date, band, record=None):
         i = DATES.index(date)
@@ -407,6 +417,7 @@ def _record_inputs():
         "scene_dates": dates,
         "acq_dates": [d[:10] for d in dates],
         "scene_sensors": ["S30", "S1", "L30", "S30"],
+        "scene_sensor_groups": ["optical", "sar", "optical", "optical"],
         "field_ids": ["0", "0", "1", "1", "2", "2"],
         "rows": np.array([1, 1, 3, 3, 5, 5]),
         "cols": np.array([1, 2, 4, 5, 1, 2]),
@@ -427,6 +438,7 @@ def _columnar(inp):
     es = inp["ens"][t_idx, p_idx]
     return PixelRecordSet(
         scene_dates=inp["scene_dates"], acq_dates=inp["acq_dates"], scene_sensors=inp["scene_sensors"],
+        scene_sensor_groups=inp["scene_sensor_groups"],
         field_ids=inp["field_ids"], rows=inp["rows"], cols=inp["cols"],
         lons=[round(float(v), 6) for v in inp["lons"]], lats=[round(float(v), 6) for v in inp["lats"]],
         t_idx=t_idx, p_idx=p_idx, tau=inp["tau"][t_idx, p_idx], cycle_id=inp["cycle_id"][t_idx, p_idx],
@@ -448,6 +460,7 @@ def _reference_rows(inp):
                 "date": inp["scene_dates"][t],
                 "acquisition_date": inp["acq_dates"][t],
                 "sensor": inp["scene_sensors"][t],
+                "sensor_group": inp["scene_sensor_groups"][t],
                 "field_id": inp["field_ids"][p],
                 "row": int(inp["rows"][p]),
                 "col": int(inp["cols"][p]),
@@ -518,7 +531,7 @@ def test_indexed_annotation_matching_equals_the_list_path():
 
 def test_matching_ties_resolve_to_the_first_row_in_both_paths():
     one = PixelRecordSet(
-        scene_dates=["2024-05-01__S30"], acq_dates=["2024-05-01"], scene_sensors=["S30"],
+        scene_dates=["2024-05-01__S30"], acq_dates=["2024-05-01"], scene_sensors=["S30"], scene_sensor_groups=["optical"],
         field_ids=["7", "7"], rows=np.array([1, 1]), cols=np.array([1, 3]), lons=[1.0, 1.5], lats=[1.0, 1.0],
         t_idx=np.array([0, 0]), p_idx=np.array([0, 1]), tau=np.array([0.1, 0.1]), cycle_id=np.array([0, 0]),
         qa_valid=np.array([True, True]), ranks=(np.array([0.2, 0.4]),) * 4,
@@ -561,7 +574,7 @@ def test_json_lines_are_byte_identical_to_dumping_each_row():
 
     nan = float("nan")
     tricky = PixelRecordSet(  # floats json formats specially, escapes, and missing values
-        scene_dates=['d"q\\é__S30'], acq_dates=["2024-05-01"], scene_sensors=["S30"],
+        scene_dates=['d"q\\é__S30'], acq_dates=["2024-05-01"], scene_sensors=["S30"], scene_sensor_groups=["optical"],
         field_ids=["7"], rows=np.array([3]), cols=np.array([4]), lons=[1e-05], lats=[-0.0],
         t_idx=np.array([0]), p_idx=np.array([0]), tau=np.array([0.1 + 0.2]), cycle_id=np.array([-1]),
         qa_valid=np.array([False]),
