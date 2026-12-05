@@ -49,8 +49,11 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
   ```bash
   /home/mahdi/micromamba/envs/geo/bin/python -X utf8 scripts/run_mpc_benchmark.py \
     --root /home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025 \
-    --qa-mode flags_only --train-ssl --out reports/mpc_benchmark
+    --qa-mode flags_only --train-ssl --ssl-epochs 25 --workers 6 \
+    --out reports/mpc_benchmark
   ```
+  `--workers` only changes speed, not results (parity is unit-tested). `benchmark_metrics.json` must carry the manifest (`git_sha`, `date_range`, `device`, `ssl`, `timings`), and `methods.ssl_temporal_ae.batch` should read `chunked(262144)`.
+  Expected on this machine: about 5–6 minutes and a peak near 3 GB (extrapolated from a measured 200-date run: 1640 MB, and the SSL stage measured at full scale: +1860 MB). The first attempt on 2026-12-05 (08:42–09:30, before `mpc-benchmark-runner-long-job-contract`) died in swap without writing output.
   Inspect per-pixel anomaly exports, `persistent_anomaly_rate`, `max_consecutive_flagged`, and QA flag breakdown before proceeding to labeling.
 
 - [ ] **T3 (`2.3`) Collect `>= 40` blind stratified pixel labels in `cropstress_agent` UI:**
@@ -60,9 +63,11 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
   ```bash
   /home/mahdi/micromamba/envs/geo/bin/python -X utf8 scripts/run_mpc_benchmark.py \
     --root /home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025 \
+    --qa-mode flags_only --train-ssl --ssl-epochs 25 --workers 6 --resume \
     --annotations-db cropstress_agent/backend/var/annotations.sqlite \
     --out reports/mpc_benchmark
   ```
+  Keep the SSL flags identical to T2. Without `--train-ssl` the runner falls back to 12 epochs, so the evaluated M3 would be a different model from the one run in T2, and the same `--out` would overwrite T2's report. `--resume` reuses the T2 extraction cache only when its key (inputs + source fingerprint) matches; otherwise it recomputes and says so in `cache.lookup`.
   Record `AUC-PR`, `ROC-AUC`, `F1@cal_thr`, and 400-rep field-block bootstrap 95% CIs strictly on `eval_fields`, then sync live `cropstress_agent` in `platform` topbar (`DatasetScopeControl`).
 
 ---
@@ -83,6 +88,9 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
 5. **Review UI of `cropstress_agent` (sensor-aware timeline, chart-first evidence, visible labeling entry):**
    - Recorded 2026-12-05 as `openspec/changes/cropstress-sensor-timeline-chart-review-ui` (0/20) after the first session on the real archive: date dropdown → data-type-first slider, layers filtered by scene, time series as charts, a visible labeling mode, pixel-history latency budget.
    - Already fixed and committed: anomaly-layer freeze (`99d2ecb`), field-mask cache (`94272b3`), `run_all.sh` starts the dev server (`f1adad5`).
+6. **MPC Benchmark Runner Long-Job Contract:**
+   - Recorded 2026-12-05 as `openspec/changes/mpc-benchmark-runner-long-job-contract` after the first full-archive run: parallel per-scene extraction, progress with ETA, stage timings, complete report manifest, and `--resume` for `scripts/run_mpc_benchmark.py`.
+   - Open there: whether to move `pixel_records` to a columnar/streaming format before any archive larger than the 32-field subset (measured 848 B per record, about 7 GiB at 9.0 M rows).
 
 ---
 
