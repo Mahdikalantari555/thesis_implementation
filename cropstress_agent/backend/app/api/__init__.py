@@ -1706,58 +1706,12 @@ def create_app(settings: Optional[Settings] = None, weather_provider=None) -> Fa
         if not recs:
             return {"configured": True, "candidates": [], "count": 0}
 
-        # Stratified sampling across 4 unbiased buckets (quarter each):
-        # 1) high_anomaly (>=0.85), 2) disagreement (max_m - min_m high),
-        # 3) moderate (0.45..0.75), 4) low_score_control (<0.35)
-        with_spread = []
-        for r in recs:
-            vals = [v for v in (r.get("scores") or {}).values() if v is not None]
-            spread = (max(vals) - min(vals)) if len(vals) >= 2 else 0.0
-            with_spread.append((r, spread))
+        # Strata and stride selection live next to the benchmark runner. A columnar
+        # PixelRecordSet is read from its columns, so the queue does not build one
+        # dict per record of the archive.
+        from ..detection.benchmark import stratified_sampling_candidates
 
-        high = [r for r, _ in with_spread if (r["ensemble_score"] or 0.0) >= 0.85]
-        dis = [r for r, sp in sorted(with_spread, key=lambda t: t[1], reverse=True) if sp >= 0.35]
-        mod = [r for r, _ in with_spread if 0.45 <= (r["ensemble_score"] or 0.0) <= 0.75]
-        low = [r for r, _ in with_spread if (r["ensemble_score"] or 0.0) < 0.35]
-
-        per_bucket = max(1, n // 4)
-        selected: List[Dict[str, Any]] = []
-        seen = set()
-        for stratum, pool in (
-            ("high_anomaly", high),
-            ("model_disagreement", dis),
-            ("moderate_candidate", mod),
-            ("low_score_control", low),
-        ):
-            if not pool:
-                continue
-            step = max(1, len(pool) // per_bucket)
-            taken = 0
-            for idx in range(0, len(pool), step):
-                if taken >= per_bucket:
-                    break
-                r = pool[idx]
-                k = (r["date"], r["row"], r["col"])
-                if k in seen:
-                    continue
-                seen.add(k)
-                item = {
-                    "date": r["date"],
-                    "acquisition_date": r["acquisition_date"],
-                    "sensor": r["sensor"],
-                    "field_id": r["field_id"],
-                    "row": r["row"],
-                    "col": r["col"],
-                    "lon": r["lon"],
-                    "lat": r["lat"],
-                    "tau": r["tau"],
-                    "stratum": stratum,
-                }
-                if not blind:
-                    item["scores"] = r["scores"]
-                    item["ensemble_score"] = r["ensemble_score"]
-                selected.append(item)
-                taken += 1
+        selected = stratified_sampling_candidates(recs, n, blind=blind)
 
         return _json_clean({
             "configured": True,
