@@ -80,6 +80,9 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
    - If implemented, store suggestions solely as `provenance: "model_triage"` candidates ranked for human verification inside blind/assisted UI workflows, excluded from `evaluate_on_held_out_labels()`.
 4. **Offline Static Export Bridge for `platform` (`export_mpc_to_platform.py`):**
    - Enable exporting benchmark CSV/JSON results directly into bundled `platform` snapshots so all 9 views show full 32-field time series & M1–M5 curves offline without running the FastAPI backend.
+5. **Review UI of `cropstress_agent` (sensor-aware timeline, chart-first evidence, visible labeling entry):**
+   - Recorded 2026-12-05 as `openspec/changes/cropstress-sensor-timeline-chart-review-ui` (0/20) after the first session on the real archive: date dropdown → data-type-first slider, layers filtered by scene, time series as charts, a visible labeling mode, pixel-history latency budget.
+   - Already fixed and committed: anomaly-layer freeze (`99d2ecb`), field-mask cache (`94272b3`), `run_all.sh` starts the dev server (`f1adad5`).
 
 ---
 
