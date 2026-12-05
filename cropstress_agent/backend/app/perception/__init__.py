@@ -229,6 +229,9 @@ class EvidenceRenderer:
         settings = load_settings()
         self.root = Path(evidence_dir) if evidence_dir else settings.evidence_dir
         self.root.mkdir(parents=True, exist_ok=True)
+        # Shared, disk-cached AnomalyEngine. When unset, the anomaly layer would
+        # build a cache-less engine and recompute the whole archive per request.
+        self.engine = None
 
     # --------------------------------------------------------------- #
     # Layer previews
@@ -323,7 +326,7 @@ class EvidenceRenderer:
         """Anomaly heatmap from cached canonical regions (tile-safe, fast)."""
         from ..detection.engine import AnomalyEngine
 
-        engine = AnomalyEngine(self.provider)
+        engine = self.engine or AnomalyEngine(self.provider)
         regions = engine.regions_for_date(date)
         scene = self.provider.get_scene(date)
         rgb = np.zeros((scene.raster.height, scene.raster.width, 3), dtype=np.uint8)

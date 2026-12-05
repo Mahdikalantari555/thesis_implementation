@@ -132,6 +132,9 @@ class AnomalyEngine:
         self.seed = int(seed)
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self._lock = threading.RLock()
+        # Single-flight guard for warm(): concurrent callers otherwise each run
+        # the full-archive recompute when no disk cache exists yet.
+        self._warm_lock = threading.Lock()
         self._features: Dict[str, PatchFeatures] = {}
         self._results: Dict[Tuple[str, str, Optional[str]], DetectionResult] = {}
         self._temporal: Optional[_TemporalContext] = None
@@ -821,6 +824,10 @@ class AnomalyEngine:
         return self.warm()
 
     def warm(self) -> Dict[str, List[AnomalyRegion]]:
+        with self._warm_lock:
+            return self._warm_locked()
+
+    def _warm_locked(self) -> Dict[str, List[AnomalyRegion]]:
         t0 = time.time()
         with self._lock:
             if self._canonical is not None:

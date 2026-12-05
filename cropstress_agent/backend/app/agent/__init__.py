@@ -48,6 +48,7 @@ class AgentServices:
             engine = AnomalyEngine(provider, cache_dir=self.settings.cache_dir)
             memory = open_store(self.settings.db_path)
             evidence = EvidenceRenderer(provider, evidence_dir=self.settings.evidence_dir)
+            evidence.engine = engine
             llm = LLMClient(self.settings)
             vision = VisionService(self.settings, evidence_dir=self.settings.evidence_dir)
             report_gen = ReportGenerator(memory, engine=engine, llm=llm)
@@ -116,6 +117,7 @@ class AgentServices:
             self.ctx.provider = create_provider(self.settings)
             self.ctx.engine = AnomalyEngine(self.ctx.provider, cache_dir=self.settings.cache_dir)
             self.ctx.evidence = EvidenceRenderer(self.ctx.provider, evidence_dir=self.settings.evidence_dir)
+            self.ctx.evidence.engine = self.ctx.engine
             self.ctx.registry = build_registry(self.ctx)
 
         self.ctx.llm = LLMClient(self.settings)
