@@ -1,0 +1,45 @@
+{"stage": "init", "smoke": true, "qa_mode": "flags_only"}
+{"stage": "extract_and_score", "n_fields": 3, "max_dates": 12}
+{"stage": "done", "wall_seconds": 20.83, "output": "reports/mpc_benchmark/smoke_metrics.json"}
+{"stage": "init", "smoke": true, "qa_mode": "flags_only"}
+{"stage": "extract_and_score", "n_fields": 3, "max_dates": 12}
+{"stage": "done", "wall_seconds": 42.61, "output": "reports/mpc_benchmark/smoke_metrics.json"}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only"}
+{"stage": "extract_and_score", "n_fields": 32, "max_dates": null}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only", "workers": 6, "resume": false, "command": ["--root", "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025", "--qa-mode", "flags_only", "--train-ssl", "--ssl-epochs", "25", "--workers", "6", "--out", "reports/mpc_benchmark"], "started_at": "2026-12-05T10:52:24+0330"}
+{"stage": "run", "event": "start", "n_fields": 32, "max_dates": null, "ssl_epochs": 25, "train_ssl": true}
+{"ts": "2026-12-05T10:52:43+0330", "elapsed_s": 19.34, "stage": "extract", "event": "start", "total": 996, "workers": 6}
+{"stage": "extract", "event": "progress", "elapsed_s": 19.9, "scenes_done": 1, "scenes_total": 996, "rate_per_s": 0.408, "eta_s": 2437.8}
+{"stage": "extract", "event": "progress", "elapsed_s": 35.0, "scenes_done": 608, "scenes_total": 996, "rate_per_s": 34.664, "eta_s": 11.2}
+{"ts": "2026-12-05T10:53:07+0330", "elapsed_s": 26.164, "stage": "extract", "event": "done", "total": 996, "scenes_done": 996, "scenes_total": 996, "rate_per_s": 38.068, "eta_s": 0.0}
+{"ts": "2026-12-05T10:53:16+0330", "elapsed_s": 52.32, "stage": "cycles", "event": "start", "n_fields": 32}
+{"ts": "2026-12-05T10:54:23+0330", "elapsed_s": 67.132, "stage": "cycles", "event": "done"}
+{"ts": "2026-12-05T10:54:23+0330", "elapsed_s": 119.47, "stage": "score", "event": "start"}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only", "workers": 6, "resume": true, "command": ["--root", "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025", "--qa-mode", "flags_only", "--train-ssl", "--ssl-epochs", "25", "--workers", "6", "--resume", "--out", "reports/mpc_benchmark"], "started_at": "2026-12-05T11:10:22+0330"}
+{"stage": "run", "event": "start", "n_fields": 32, "max_dates": null, "ssl_epochs": 25, "train_ssl": true}
+{"ts": "2026-12-05T11:10:48+0330", "elapsed_s": 26.09, "stage": "extract", "event": "cache_hit", "path": "reports/mpc_benchmark/cache/extract_9257656ec5ff60d9.npz"}
+{"ts": "2026-12-05T11:10:48+0330", "elapsed_s": 26.09, "stage": "cycles", "event": "start", "n_fields": 32}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only", "workers": 6, "resume": true, "command": ["--root", "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025", "--qa-mode", "flags_only", "--train-ssl", "--ssl-epochs", "25", "--workers", "6", "--resume", "--out", "reports/mpc_benchmark"], "started_at": "2026-12-05T11:12:36+0330"}
+{"stage": "run", "event": "start", "n_fields": 32, "max_dates": null, "ssl_epochs": 25, "train_ssl": true}
+{"ts": "2026-12-05T11:12:59+0330", "elapsed_s": 22.98, "stage": "extract", "event": "cache_hit", "path": "reports/mpc_benchmark/cache/extract_9257656ec5ff60d9.npz"}
+{"ts": "2026-12-05T11:12:59+0330", "elapsed_s": 22.98, "stage": "cycles", "event": "start", "n_fields": 32}
+{"ts": "2026-12-05T11:14:13+0330", "elapsed_s": 73.787, "stage": "cycles", "event": "done"}
+{"ts": "2026-12-05T11:14:13+0330", "elapsed_s": 96.77, "stage": "score", "event": "start"}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only", "workers": 6, "resume": true, "command": ["--root", "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025", "--qa-mode", "flags_only", "--train-ssl", "--ssl-epochs", "25", "--workers", "6", "--resume", "--out", "reports/mpc_benchmark"], "started_at": "2026-12-05T11:16:05+0330"}
+{"stage": "run", "event": "start", "n_fields": 32, "max_dates": null, "ssl_epochs": 25, "train_ssl": true}
+{"ts": "2026-12-05T11:16:35+0330", "elapsed_s": 30.28, "stage": "extract", "event": "cache_hit", "path": "reports/mpc_benchmark/cache/extract_9257656ec5ff60d9.npz"}
+{"ts": "2026-12-05T11:16:35+0330", "elapsed_s": 30.28, "stage": "cycles", "event": "start", "n_fields": 32}
+{"stage": "init", "smoke": false, "qa_mode": "flags_only", "workers": 6, "resume": true, "command": ["--root", "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025", "--qa-mode", "flags_only", "--train-ssl", "--ssl-epochs", "25", "--workers", "6", "--resume", "--out", "reports/mpc_benchmark"], "started_at": "2026-12-05T11:19:44+0330"}
+{"stage": "run", "event": "start", "n_fields": 32, "max_dates": null, "ssl_epochs": 25, "train_ssl": true}
+{"ts": "2026-12-05T11:20:02+0330", "elapsed_s": 18.53, "stage": "extract", "event": "cache_hit", "path": "reports/mpc_benchmark/cache/extract_9257656ec5ff60d9.npz"}
+{"ts": "2026-12-05T11:20:02+0330", "elapsed_s": 18.53, "stage": "cycles", "event": "start", "n_fields": 32}
+{"ts": "2026-12-05T11:20:04+0330", "elapsed_s": 1.826, "stage": "cycles", "event": "done"}
+{"ts": "2026-12-05T11:20:04+0330", "elapsed_s": 20.36, "stage": "score", "event": "start"}
+{"ts": "2026-12-05T11:22:48+0330", "elapsed_s": 163.325, "stage": "score", "event": "done"}
+{"ts": "2026-12-05T11:22:48+0330", "elapsed_s": 183.68, "stage": "persistence", "event": "start"}
+{"ts": "2026-12-05T11:22:48+0330", "elapsed_s": 0.724, "stage": "persistence", "event": "done"}
+{"ts": "2026-12-05T11:22:48+0330", "elapsed_s": 184.41, "stage": "records", "event": "start"}
+{"ts": "2026-12-05T11:22:49+0330", "elapsed_s": 0.804, "stage": "records", "event": "done"}
+{"ts": "2026-12-05T11:22:49+0330", "elapsed_s": 185.22, "stage": "export", "event": "start", "n_rows": 9019776, "path": "reports/mpc_benchmark/pixel_anomalies.jsonl"}
+{"ts": "2026-12-05T11:24:07+0330", "elapsed_s": 77.988, "stage": "export", "event": "done"}
+{"stage": "done", "wall_seconds": 263.21, "output": "reports/mpc_benchmark/benchmark_metrics.json"}

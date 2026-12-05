@@ -63,10 +63,14 @@ reports/**/_smoke/
 /reports/inspector/
 
 # MPC benchmark bulk outputs are too large for git (the full 32-field export is
-# ~4.5 GB of JSONL and the extraction cache ~580 MB). The measured evidence stays
-# committable: *metrics.json and progress.jsonl.
+# ~4.5 GB of JSONL and the extraction cache ~580 MB). This covers both output dirs
+# (reports/mpc_benchmark for the original DOY-fallback run, reports/mpc_benchmark_cycles
+# for the fixed causal-cycle rerun). The measured evidence stays committable:
+# *metrics.json and progress.jsonl.
 reports/mpc_benchmark/*pixel_anomalies.jsonl
 reports/mpc_benchmark/cache/
+reports/mpc_benchmark_cycles/*pixel_anomalies.jsonl
+reports/mpc_benchmark_cycles/cache/
 
 # Releases and large HTML maps
 releases/

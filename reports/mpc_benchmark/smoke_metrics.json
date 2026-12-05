@@ -1,0 +1,102 @@
+{
+  "data_source": "/home/mahdi/RS/Thesis/Data/mpc_clear_farms_subset_2020_2025",
+  "smoke": true,
+  "qa_mode": "flags_only",
+  "crop_type": "sugarcane",
+  "seed": 42,
+  "n_dates": 12,
+  "n_pixels": 860,
+  "wall_seconds": 42.61,
+  "methods": {
+    "phenology_robust_z": {
+      "status": "ok",
+      "rung": "L2_unsupervised"
+    },
+    "isolation_forest": {
+      "status": "ok",
+      "rung": "L2_unsupervised"
+    },
+    "ssl_temporal_ae": {
+      "status": "ok",
+      "backend": "torch_masked_ae",
+      "epochs": 12,
+      "train_samples": 9649,
+      "seed": 42,
+      "note": "Trained from scratch on unflagged training context windows (zero test labels)"
+    },
+    "olmoearth_phase_if": {
+      "status": "absent",
+      "reason": "olmoearth_embeddings_not_provided_for_mpc_scenes"
+    }
+  },
+  "persistent_farms": [
+    {
+      "field_id": "10",
+      "name": "10",
+      "crop": "unknown",
+      "n_pixels": 296,
+      "n_dates": 12,
+      "n_clear_dates": 12,
+      "persistent_score": 0.5755,
+      "persistence_fraction": 0.4167,
+      "max_streak_dates": 4,
+      "severity_integral": 1.6154,
+      "cross_sensor_agreement": 0.5756,
+      "hotspot_pixel_fraction": 0.527,
+      "mean_tau_at_anomaly": 0.0482,
+      "method_means": {
+        "phenology_robust_z": 0.5939724699263217,
+        "isolation_forest": 0.5448208837471191,
+        "ssl_temporal_ae": 0.5877118306533277,
+        "olmoearth_phase_if": null
+      },
+      "candidate_status": "persistent_candidate"
+    },
+    {
+      "field_id": "0",
+      "name": "0",
+      "crop": "unknown",
+      "n_pixels": 283,
+      "n_dates": 12,
+      "n_clear_dates": 12,
+      "persistent_score": 0.5296,
+      "persistence_fraction": 0.0,
+      "max_streak_dates": 0,
+      "severity_integral": 0.8654,
+      "cross_sensor_agreement": 0.9174,
+      "hotspot_pixel_fraction": 0.0,
+      "mean_tau_at_anomaly": null,
+      "method_means": {
+        "phenology_robust_z": 0.5307985882844386,
+        "isolation_forest": 0.5392112300380749,
+        "ssl_temporal_ae": 0.5187284573278184,
+        "olmoearth_phase_if": null
+      },
+      "candidate_status": "episodic_or_low"
+    },
+    {
+      "field_id": "1",
+      "name": "1",
+      "crop": "unknown",
+      "n_pixels": 281,
+      "n_dates": 12,
+      "n_clear_dates": 12,
+      "persistent_score": 0.3908,
+      "persistence_fraction": 0.0,
+      "max_streak_dates": 0,
+      "severity_integral": 0.1936,
+      "cross_sensor_agreement": 0.774,
+      "hotspot_pixel_fraction": 0.0036,
+      "mean_tau_at_anomaly": null,
+      "method_means": {
+        "phenology_robust_z": 0.37014169069031794,
+        "isolation_forest": 0.41344450881403627,
+        "ssl_temporal_ae": 0.3888925671512777,
+        "olmoearth_phase_if": null
+      },
+      "candidate_status": "episodic_or_low"
+    }
+  ],
+  "hitl_calibration": null,
+  "hitl_evaluation": null
+}
