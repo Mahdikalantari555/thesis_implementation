@@ -1,6 +1,6 @@
 # Project To-Do & Open Questions (`thesis_implementation`)
 
-**Last updated:** 2026-12-04  
+**Last updated:** 2026-12-05  
 **Active OpenSpec change:** `openspec/changes/cropstress-independent-labeling-studio`  
 **Decision record:** `docs/decisions/2026-12-04_mpc_workflow_and_platform_modernization.md`
 
@@ -112,3 +112,14 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
 | **L3** | Generalizes across held-out fields/years (`eval_fields != cal_fields`) | Split harness ready (`split_fields_disjoint`); awaiting run |
 | **L4** | Agreement with blind independent agronomic/expert pixel evidence | Queue ready (`T3`); `AUC-PR` + field-block bootstrap CIs awaiting `>= 40` blind labels (`T4`) |
 | **L5** | Outperforms simpler baselines (`M1` Robust Z, `M2` IF) on accuracy/efficiency | Awaiting `T4` comparison table (cannot be claimed before `L4`) |
+
+---
+
+## 6. Completed 2026-12-05 — HLS farms-extent zarr (owner-requested scope)
+
+- [x] Built `Data/Processed/satellite/hls_farms_subset_2020_2025.zarr` (zarr v2, 259 MB) from the 315 `L30` + 317 `S30` scenes in `Data/mpc_clear_farms_subset_2020_2025` via `scripts/build_hls_farms_zarr.py`.
+- [x] Owner-confirmed clip rule: one rectangular bounding box of all 32 `Farms_subset.geojson` polygons (gaps between boundaries included), buffered by 7 HLS pixels and snapped outwards to the 30 m grid. Result: window `(rows 4:104, cols 2:166)` → `(time, band, 100, 164)`, EPSG:32639; minimum margin 7.11 px (all sides ≥ 7 px).
+- [x] Owner-confirmed value rule: reflectance/brightness temperature and raw Fmask stored verbatim; no rescaling, no derived NDVI/NDMI; NaN preserved. `lwir11` has no unit conversion applied (source values as-is).
+- [x] Two source pixel grids (30.0 m and 29.9055 m) unified on one canonical 30 m grid; 63 `L30` + 80 `S30` scenes nearest-neighbour resampled (no interpolated values), flagged per scene in `resampled_to_grid`.
+- [x] Verified: 632/632 scenes written, zero NaN/non-finite reflectance, 4 source-vs-zarr parity spot checks exact, xarray opens both groups, `.progress.jsonl` and `.build_report.json` committed beside the store.
+- [ ] Open: decide whether downstream consumers should read this cube instead of the per-scene GeoTIFF directory; no existing script was switched over.
