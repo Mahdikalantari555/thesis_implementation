@@ -1003,17 +1003,20 @@ class MultiMethodBenchmarkRunner:
             n_fields_cycled += 1
             # The timeline holds the dates the smoothing kept (valid NDVI only, possibly
             # not every optical date); match its rows back to the scene index by date.
-            idx_by_date = {acq_dates[oi]: oi for oi in optical_idx.tolist()}
+            # L30 and S30 can share an acquisition date, so one date maps to several scenes:
+            # every optical scene of that date gets the stage (a single-index dict silently
+            # dropped the L30 scene whenever S30 fell on the same day, leaving its tau NaN).
+            scenes_by_date: Dict[str, List[int]] = {}
+            for oi in optical_idx.tolist():
+                scenes_by_date.setdefault(acq_dates[oi], []).append(oi)
             for item in timeline:
-                t = idx_by_date.get(str(item.get("date")))
-                if t is None:
-                    continue
-                tau_val = _safe_float(item.get("tau"))
-                if tau_val is not None:
-                    tau_matrix[t, f_px] = tau_val
-                cid = item.get("cycle_index")
-                if cid is not None:
-                    cycle_id_matrix[t, f_px] = int(cid) - 1
+                for t in scenes_by_date.get(str(item.get("date")), ()):
+                    tau_val = _safe_float(item.get("tau"))
+                    if tau_val is not None:
+                        tau_matrix[t, f_px] = tau_val
+                    cid = item.get("cycle_index")
+                    if cid is not None:
+                        cycle_id_matrix[t, f_px] = int(cid) - 1
 
         timings["cycles_s"] = round(time.time() - t_cycles, 3)
         _emit({"stage": "cycles", "event": "done", "elapsed_s": timings["cycles_s"]})

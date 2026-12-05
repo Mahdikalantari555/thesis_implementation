@@ -203,6 +203,56 @@ def test_parallel_extraction_matches_serial(fail_qa_on):
         assert any(r["date"] == bad_date for r in clean["pixel_records"])
 
 
+class _SameDayProvider(_SeasonalProvider):
+    """Every seasonal date carries an L30 scene as well as the S30 one.
+
+    Landsat and Sentinel-2 share acquisition days in the real archive (57 of the 315
+    L30 scenes). A date-to-ONE-scene map keeps only the last scene of the day and
+    leaves the other with no phase.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        extra = []
+        for i, date in enumerate(self.SEASON_DATES):
+            extra.append(
+                SimpleNamespace(
+                    date=date, sensor="L30", sensor_group="optical", extra={},
+                    raster=_raster(29.91, W, H), bands={b: object() for b in OPTICAL},
+                )
+            )
+        # In the archive L30 comes BEFORE the S30 scene of the same day, so the later S30
+        # entry is the one a single-index dict would keep. Keep that order here.
+        self._scenes = sorted(self._scenes + extra, key=lambda sc: (sc.date, sc.sensor != "L30"))
+
+    def read_band(self, date, band, record=None):
+        arr = super().read_band(date, band, record)
+        if getattr(record, "sensor", "S30") == "L30":
+            return arr + 0.02  # a distinct but seasonally identical Landsat view
+        return arr
+
+
+def test_every_same_day_optical_scene_gets_a_phase():
+    """A shared acquisition date must not leave the earlier scene of the day unphased."""
+    res = _runner(_SameDayProvider()).run_archive(workers=1)
+
+    assert res["methods"]["cycle_extraction"]["status"] == "ok"
+    rows = _rows(res)
+    l30 = [r for r in rows if r["sensor"] == "L30"]
+    assert l30, "the L30 scenes must be scored at all"
+    # Before the fix every L30 row of a shared date had tau None and cycle_id None.
+    assert all(r["tau"] is not None for r in l30)
+    assert all(r["cycle_id"] is not None for r in l30)
+    # Both sensors of one date carry the same stage: it is one day of the field's cycle.
+    by_date = {}
+    for r in rows:
+        by_date.setdefault((r["field_id"], r["date"][:10]), {})[r["sensor"]] = r["tau"]
+    assert len(by_date) > 0
+    for key, taus in by_date.items():
+        assert set(taus) == {"S30", "L30"}, key
+        assert taus["S30"] == pytest.approx(taus["L30"], abs=1e-9), key
+
+
 def test_cycle_extraction_runs_and_is_reported():
     """The causal extractor (not the DOY fallback) produces the tau used by M1."""
     res = _runner(_SeasonalProvider()).run_archive(workers=1)
