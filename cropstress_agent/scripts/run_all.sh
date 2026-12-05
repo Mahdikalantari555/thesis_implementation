@@ -78,6 +78,36 @@ while [ "$#" -gt 0 ]; do
 done
 
 fail() { echo "[run_all] ERROR: $*" >&2; exit 1; }
+
+# Everything this script starts dies with it, including on Ctrl+C. Children run
+# in the background and are waited for, so a child that ignores SIGINT cannot
+# keep the launcher (or itself) alive.
+CHILD_PIDS=()
+cleanup() {
+  for p in ${FRONTEND_PID:-} ${SERVER_PID:-} "${CHILD_PIDS[@]}"; do
+    [ -n "$p" ] && kill -TERM -- "-$p" "$p" 2>/dev/null || true
+  done
+  # Give graceful shutdowns (uvicorn) a few seconds, then force.
+  for _ in 1 2 3 4 5; do
+    alive=0
+    for p in "${CHILD_PIDS[@]}" ${SERVER_PID:-}; do
+      kill -0 "$p" 2>/dev/null && alive=1
+    done
+    [ "$alive" -eq 1 ] || break
+    sleep 1
+  done
+  for p in ${FRONTEND_PID:-} ${SERVER_PID:-} "${CHILD_PIDS[@]}"; do
+    [ -n "$p" ] && kill -KILL -- "-$p" "$p" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+}
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap cleanup EXIT
+
+# Run a foreground command under the cleanup guarantee.
+run_child() { "$@" & CHILD_PIDS+=("$!"); wait "$!"; }
 step() { echo; echo "[run_all] ==> $*"; }
 
 # --- Activate the geo environment -----------------------------------------
@@ -129,7 +159,7 @@ $PY -X utf8 -m app.memory.init_db
 
 if [ "$RUN_WARM" -eq 1 ]; then
   step "Warming detection cache"
-  $PY -X utf8 - <<'PY'
+  run_child $PY -X utf8 - <<'PY'
 from app.config import load_settings
 from app.providers.factory import create_provider
 from app.detection.engine import AnomalyEngine
@@ -208,9 +238,6 @@ PY
   SERVER_PID=$!
   FRONTEND_PID=""
   export API_PORT="$PORT"
-  # The dev server runs in its own process group so npm/vite exit with this script.
-  trap '[ -z "$FRONTEND_PID" ] || kill -- "-$FRONTEND_PID" 2>/dev/null || true
-         kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
   echo "[run_all] waiting for /api/health ..."
   ready=0
@@ -230,6 +257,7 @@ PY
     step "Starting frontend dev server on http://localhost:$FR_PORT"
     command -v npm >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 \
       || fail "npm/setsid not found; the API is still up on port $PORT (or re-run with --no-dev-ui)."
+    # The dev server runs in its own process group so npm/vite exit with this script.
     setsid npm run dev --prefix frontend -- --port "$FR_PORT" &
     FRONTEND_PID=$!
   fi
