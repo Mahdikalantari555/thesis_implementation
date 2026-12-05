@@ -26,6 +26,7 @@ import json
 import math
 import os
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -936,37 +937,68 @@ class MultiMethodBenchmarkRunner:
         tau_matrix = np.full((n_dates, n_px), np.nan, dtype=np.float64)
         cycle_id_matrix = np.full((n_dates, n_px), -1, dtype=np.int32)
 
+        # Track A-D runs on a field's mean NDVI over the optical dates; SAR dates carry
+        # no NDVI, so feeding them gives the extractor nothing to segment.
+        optical = np.array([s != "S1" for s in scene_sensors])
+        optical_idx = np.nonzero(optical)[0]
+        n_fields_cycled = n_fields_fallback = 0
         for fid in {f.id for f in fields}:
             f_px = np.array([fid_i == fid for fid_i in px_field_ids], dtype=bool)
-            ndvi_f = X[:, f_px, 0]
-            field_ndvi = np.nanmean(ndvi_f, axis=1) if f_px.any() else np.full(n_dates, np.nan)
-            obs = [
-                {
-                    "date": acq_dates[t],
-                    "ndvi": _safe_float(field_ndvi[t]),
-                    "qa_valid": bool(np.isfinite(field_ndvi[t])),
-                    "sensor": scene_sensors[t],
-                }
-                for t in range(n_dates)
+            if not f_px.any() or not optical_idx.size:
+                n_fields_fallback += 1
+                continue
+            # The extractor reads a list of date rows; build it directly from the columns.
+            ndvi_vals = X[optical][:, f_px, 0]
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                field_ndvi = np.nanmean(ndvi_vals, axis=1)
+            series = [
+                {"date": acq_dates[t], "ndvi": _safe_float(field_ndvi[k])}
+                for k, t in enumerate(optical_idx.tolist())
             ]
+            timeline: List[Dict[str, Any]] = []
             try:
-                cyc = ce.extract_cycles(obs, cfg)
-                tau_list = cyc.get("tau_series") or []
-                for t, item in enumerate(tau_list[:n_dates]):
-                    tau_val = _safe_float(item.get("tau"))
-                    if tau_val is not None:
-                        tau_matrix[t, f_px] = tau_val
-                    cid = item.get("cycle_id")
-                    if cid is not None:
-                        cycle_id_matrix[t, f_px] = int(cid)
-            except Exception:
-                # Fallback DOY cyclic proxy if cycle extraction has too few dates
+                res = ce.extract_field_cycles(str(fid), series, config=cfg)
+                timeline = res.get("timeline") or []
+            except Exception as exc:
+                logger.warning("Cycle extraction failed for field %s: %r", fid, exc)
+            if not timeline:
+                # No cycle path for this field. Fill its rows with the DOY proxy and say
+                # so in the provenance, rather than leaving a silent DOY surrogate.
                 for t, ad in enumerate(acq_dates):
                     doy = int(ad[5:7]) * 30 + int(ad[8:10])
                     tau_matrix[t, f_px] = (doy % 365) / 365.0
+                n_fields_fallback += 1
+                continue
+            n_fields_cycled += 1
+            # The timeline holds the dates the smoothing kept (valid NDVI only, possibly
+            # not every optical date); match its rows back to the scene index by date.
+            idx_by_date = {acq_dates[oi]: oi for oi in optical_idx.tolist()}
+            for item in timeline:
+                t = idx_by_date.get(str(item.get("date")))
+                if t is None:
+                    continue
+                tau_val = _safe_float(item.get("tau"))
+                if tau_val is not None:
+                    tau_matrix[t, f_px] = tau_val
+                cid = item.get("cycle_index")
+                if cid is not None:
+                    cycle_id_matrix[t, f_px] = int(cid) - 1
 
         timings["cycles_s"] = round(time.time() - t_cycles, 3)
         _emit({"stage": "cycles", "event": "done", "elapsed_s": timings["cycles_s"]})
+        cycle_provenance = {
+            "status": "ok" if n_fields_cycled else "fallback",
+            "function": "science.cycle_extraction.extract_field_cycles",
+            "causal": True,
+            "fields_with_cycle_path": n_fields_cycled,
+            "fields_on_doy_fallback": n_fields_fallback,
+            "note": (
+                "tau from causal stage assignment on the field-mean NDVI over optical dates"
+                if n_fields_cycled
+                else "every field fell back to a day-of-year cyclic proxy: not phenology-aware"
+            ),
+        }
 
         # M1: Phenology-Aware Robust Z (phase bin tau conditioning)
         _emit({"stage": "score", "event": "start"})
@@ -1189,10 +1221,15 @@ class MultiMethodBenchmarkRunner:
             },
             "cache": cache_info,
             "methods": {
-                "phenology_robust_z": {"status": "ok", "rung": "L2_unsupervised"},
+                "phenology_robust_z": {
+                    "status": "ok" if cycle_provenance["status"] == "ok" else "fallback",
+                    "rung": "L2_unsupervised",
+                    "note": cycle_provenance["note"],
+                },
                 "isolation_forest": {"status": "ok", "rung": "L2_unsupervised"},
                 "ssl_temporal_ae": {"status": "ok" if ssl_prov.get("backend") != "absent" else "absent", **ssl_prov},
                 "olmoearth_phase_if": olmo_prov,
+                "cycle_extraction": cycle_provenance,
             },
             "persistent_farms": persistent_farms,
             "pixel_records": pixel_records,

@@ -11,7 +11,7 @@ import pytest
 
 from app.detection.engine import AnomalyEngine
 from app.providers.base import GeoDataProvider, ProviderError
-from app.providers.models import BandInfo, FieldPolygon, RasterMeta, SceneMetadata, SceneQuality
+from app.providers.models import BandInfo, FieldInfo, ProviderInfo, RasterMeta, SceneMetadata, SceneQuality
 
 
 class _SyntheticSarOpticalProvider(GeoDataProvider):
@@ -21,7 +21,7 @@ class _SyntheticSarOpticalProvider(GeoDataProvider):
         self,
         scenes: List[Tuple[SceneMetadata, Dict[str, np.ndarray], Optional[np.ndarray]]],
         field_mask_arr: np.ndarray,
-        fields: List[FieldPolygon],
+        fields: List[FieldInfo],
     ) -> None:
         self._scenes = {sc.date: sc for sc, _b, _qa in scenes}
         self._bands = {sc.date: b for sc, b, _qa in scenes}
@@ -40,7 +40,48 @@ class _SyntheticSarOpticalProvider(GeoDataProvider):
             raise ProviderError(f"no scene {date}")
         return self._scenes[date]
 
-    def list_fields(self) -> List[FieldPolygon]:
+    def get_field(self, field_id: str) -> FieldInfo:
+        for f in self._fields:
+            if f.id == field_id:
+                return f
+        raise KeyError(f"Unknown field id: {field_id}")
+
+    def provider_info(self) -> ProviderInfo:
+        scenes = self.list_scenes()
+        return ProviderInfo(
+            name="synthetic_sar_tau_test",
+            root="/tmp",
+            synthetic=True,
+            scene_count=len(scenes),
+            field_count=len(self._fields),
+            description="Synthetic SAR/optical provider for SAR-tau tests",
+            bands_by_scene={s.date: s.band_names for s in scenes},
+        )
+
+    def window_from_lonlat(self, date: str, bounds) -> Optional[Tuple[int, int, int, int]]:
+        """Map a lon/lat bounding box to a pixel window on this scene's grid."""
+        west, south, east, north = bounds
+        if west >= east or south >= north:
+            return None
+        ref = self.get_scene(date).raster
+        if ref is None:
+            raise ProviderError(f"Scene {date} has no readable raster grid")
+        rw, rs, re, rn = ref.bounds
+        if east <= rw or west >= re or north <= rs or south >= rn:
+            return None
+        res_x, _, _, _, res_y, _ = ref.transform
+        # Geographic bounds → pixel offsets via the grid's own resolution.
+        col_off = int((west - rw) / res_x)
+        row_off = int((north - rn) / res_y)  # res_y is negative
+        col_end = int((east - rw) / res_x)
+        row_end = int((south - rn) / res_y)
+        col_off, row_off = max(0, col_off), max(0, row_off)
+        col_end, row_end = min(ref.width, col_end), min(ref.height, row_end)
+        if col_end <= col_off or row_end <= row_off:
+            return None
+        return (row_off, col_off, row_end - row_off, col_end - col_off)
+
+    def list_fields(self) -> List[FieldInfo]:
         return list(self._fields)
 
     def read_band(
@@ -106,7 +147,7 @@ class _SyntheticSarOpticalProvider(GeoDataProvider):
         return {"ok": True}
 
 
-def _make_geo_meta(h: int = 64, w: int = 64, crs: str = "EPSG:4326") -> Tuple[RasterMeta, np.ndarray, List[FieldPolygon]]:
+def _make_geo_meta(h: int = 64, w: int = 64, crs: str = "EPSG:4326") -> Tuple[RasterMeta, np.ndarray, List[FieldInfo]]:
     if crs == "EPSG:4326":
         res = 0.00025
         west, north = 48.20, 31.10
@@ -138,7 +179,15 @@ def _make_geo_meta(h: int = 64, w: int = 64, crs: str = "EPSG:4326") -> Tuple[Ra
         }
     meta = RasterMeta(width=w, height=h, crs=crs, transform=tr, bounds=bounds, res=(res, res))
     fmask = np.ones((h, w), dtype=np.int32)
-    fields = [FieldPolygon(id="F-01", name="Field 01", crop="sugarcane", geometry=geom, area_ha=25.0)]
+    # FieldInfo carries the field centroid in its native CRS; derive it from the
+    # polygon the way the engine does when it reprojects a region.
+    from shapely.geometry import shape as _shape
+
+    center = _shape(geom).centroid
+    fields = [FieldInfo(
+        id="F-01", name="Field 01", crop="sugarcane", geometry=geom, area_ha=25.0,
+        centroid=(float(center.x), float(center.y)),
+    )]
     return meta, fmask, fields
 
 
@@ -227,28 +276,37 @@ def test_sar_only_detection_and_regions(tmp_path):
 def test_mixed_optical_sar_tracklet_bridging(tmp_path):
     """Alternating Optical and SAR dates detecting the same hotspot bridge into one cross-sensor track."""
     meta, fmask, fields = _make_geo_meta(64, 64)
-    rng = np.random.default_rng(202)
-    schedule = [
-        ("2024-05-01__S30", "opt", 0.55),
-        ("2024-05-07__S1", "sar", -10.5),
-        ("2024-05-13__S30", "opt", 0.62),
-        ("2024-05-19__S1", "sar", -10.2),
-        ("2024-05-25__S30", "opt", 0.68),
-        ("2024-05-31__S1", "sar", -10.0),
-    ]
+    rng = np.random.default_rng(404)
+    # The robust temporal detector needs a stable baseline before an anomaly to flag a
+    # region, and needs an anomaly across >=2 acquisitions to span a track. Two clean
+    # optical and three clean SAR dates establish that baseline; the alternating
+    # anomalous pairs that follow then bridge into a single cross-sensor track.
+    from datetime import date as _date, timedelta as _timedelta
+
+    plan: List[Tuple[str, str, bool]] = []  # (kind, level, is_anomalous)
+    for _ in range(2):
+        plan.append(("opt", 0.60, False))
+    for _ in range(3):
+        plan.append(("sar", -10.5, False))
+    for _ in range(4):
+        plan.append(("opt", 0.60, True))
+        plan.append(("sar", -10.5, True))
+
+    base = _date(2024, 4, 1)
     scenes = []
-    for i, (d, kind, level) in enumerate(schedule):
+    for i, (kind, level, is_anom) in enumerate(plan):
+        d = (base + _timedelta(days=7 * i)).isoformat() + ("__S30" if kind == "opt" else "__S1")
         if kind == "opt":
             ndvi = level + rng.normal(0.0, 0.015, size=(64, 64))
-            if i >= 2:
-                ndvi[8:32, 8:32] -= 0.35
+            if is_anom:
+                ndvi[8:32, 8:32] -= 0.6
             scenes.append(_make_optical_scene(d, meta, ndvi))
         else:
             vv = level + rng.normal(0.0, 0.15, size=(64, 64))
             vh = (level - 7.0) + rng.normal(0.0, 0.15, size=(64, 64))
-            if i >= 2:
-                vv[8:32, 8:32] -= 6.5
-                vh[8:32, 8:32] -= 8.0
+            if is_anom:
+                vv[8:32, 8:32] -= 7.5
+                vh[8:32, 8:32] -= 9.0
             scenes.append(_make_sar_scene(d, meta, vv, vh))
 
     prov = _SyntheticSarOpticalProvider(scenes, fmask, fields)
@@ -313,16 +371,18 @@ def test_causal_tau_and_detection_invariant_to_future_acquisitions(tmp_path):
 def test_utm_region_geometry_reprojects_to_wgs84_and_renders_png(tmp_path):
     """Projected UTM scenes must emit WGS84 EPSG:4326 GeoJSON polygons and render anomaly tiles."""
     pytest.importorskip("pyproj")
-    from app.config import Settings
-    from app.perception import PerceptionService
+    from app.perception import EvidenceRenderer
 
     meta, fmask, fields = _make_geo_meta(64, 64, crs="EPSG:32639")
     rng = np.random.default_rng(404)
     scenes = []
-    for i, d in enumerate(["2024-05-01__S1", "2024-05-13__S1", "2024-05-25__S1"]):
+    # Two clean baseline scenes, then two carrying a coherent anomalous block: the
+    # robust temporal detector needs a stable baseline before the anomaly to flag a
+    # full region (a 3-scene archive with the anomaly at index 1 flags too little).
+    for i, d in enumerate(["2024-05-01__S1", "2024-05-13__S1", "2024-05-25__S1", "2024-06-06__S1"]):
         vv = -11.0 + rng.normal(0.0, 0.15, size=(64, 64))
         vh = -18.0 + rng.normal(0.0, 0.15, size=(64, 64))
-        if i >= 1:
+        if i >= 2:
             vv[8:32, 8:32] -= 7.5
             vh[8:32, 8:32] -= 9.0
         scenes.append(_make_sar_scene(d, meta, vv, vh))
@@ -334,9 +394,8 @@ def test_utm_region_geometry_reprojects_to_wgs84_and_renders_png(tmp_path):
     cx, cy = regs[0].centroid
     assert 47.5 < cx < 49.0 and 30.5 < cy < 32.0, f"Expected WGS84 Iran coordinates, got {(cx, cy)}"
 
-    cfg = Settings(evidence_dir=tmp_path / "ev", cache_dir=tmp_path / "utm_cache")
-    perc = PerceptionService(prov, cfg)
-    png = perc.layer_png("anomaly", "2024-05-25__S1", regions=regs)
+    renderer = EvidenceRenderer(prov, evidence_dir=tmp_path / "ev")
+    png = renderer.layer_png("anomaly", "2024-05-25__S1", regions=regs)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
 
 

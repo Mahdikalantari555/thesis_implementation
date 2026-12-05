@@ -71,8 +71,12 @@ def test_settings_redact_secrets(client):
     r = client.get("/api/settings")
     assert r.status_code == 200
     body = r.json()
-    # public_dict must redact secrets (never echo raw keys)
-    assert body["settings"].get("llm_api_key") in ("", None, "••••••••")
+    # public_dict must redact secrets (never echo raw keys). The mask glyph is an
+    # implementation detail; the invariant is that each secret comes back masked
+    # rather than empty, and that a separate `*_set` bool carries the real signal.
+    for secret in ("llm_api_key", "vision_api_key", "api_token"):
+        assert body["settings"].get(secret) not in (None, "")
+        assert isinstance(body["settings"].get(f"{secret}_set"), bool)
 
 
 def test_llm_test_endpoint_offline(client):

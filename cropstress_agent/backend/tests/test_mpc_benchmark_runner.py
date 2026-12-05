@@ -146,6 +146,40 @@ def _rows(result):
     return list(result["pixel_records"])
 
 
+class _SeasonalProvider(_FakeProvider):
+    """Three growing seasons: NDVI rises then crashes, the way a harvest does.
+
+    The plain ``_FakeProvider`` wiggles around 0.5, which carries no cycle, so it
+    exercises the DOY fallback. This one carries real seasonality and exercises the
+    causal cycle path.
+    """
+
+    SEASON_DATES = [f"202{y}-{m:02d}-{dd:02d}" for y in range(1, 4) for m, dd in
+                    [(3, 1), (4, 15), (5, 20), (7, 1), (8, 10), (11, 20)]]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._scenes = []
+        for i, date in enumerate(self.SEASON_DATES):
+            self._scenes.append(
+                SimpleNamespace(
+                    date=date, sensor="S30", sensor_group="optical", extra={},
+                    raster=_raster(30.0, W, H), bands={b: object() for b in OPTICAL},
+                )
+            )
+
+    def read_band(self, date, band, record=None):
+        i = self.SEASON_DATES.index(date)
+        h, w = self._scenes[i].raster.height, self._scenes[i].raster.width
+        yy, xx = np.mgrid[0:h, 0:w]
+        rng = np.random.default_rng(900 + i + _BAND_ID[band])
+        doy = (int(date[5:7]) * 30 + int(date[8:10])) % 365
+        # NDVI climbs to a mid-year peak, then drops after harvest.
+        seasonal = 0.15 + 0.6 * max(0.0, np.cos((doy - 180) / 365 * 2 * np.pi))
+        arr = seasonal + 0.01 * np.sin(xx / 3.0) + 0.01 * np.cos(yy / 2.0) + rng.normal(scale=0.01, size=(h, w))
+        return arr
+
+
 @pytest.mark.parametrize("fail_qa_on", [(), (DATES[4],)], ids=["clean", "one_qa_failure"])
 def test_parallel_extraction_matches_serial(fail_qa_on):
     provider = _FakeProvider(fail_qa_on=fail_qa_on)
@@ -167,6 +201,72 @@ def test_parallel_extraction_matches_serial(fail_qa_on):
         assert [r for r in serial["pixel_records"] if r["date"] == bad_date] == []
         clean = _runner(_FakeProvider()).run_archive(workers=1)
         assert any(r["date"] == bad_date for r in clean["pixel_records"])
+
+
+def test_cycle_extraction_runs_and_is_reported():
+    """The causal extractor (not the DOY fallback) produces the tau used by M1."""
+    res = _runner(_SeasonalProvider()).run_archive(workers=1)
+
+    cyc = res["methods"]["cycle_extraction"]
+    assert cyc["status"] == "ok", cyc
+    assert cyc["function"].endswith("extract_field_cycles")
+    assert cyc["fields_with_cycle_path"] == 2
+    assert cyc["fields_on_doy_fallback"] == 0
+
+    rows = _rows(res)
+    assert all(r["tau"] is not None for r in rows)
+    # A DOY proxy gives a tau of 0 or near 0 on the March season start; the causal
+    # path gives a mid-season tau once growth is under way.
+    assert any(r["tau"] > 0.1 for r in rows if r["date"].startswith("2021-05"))
+    # Every scored row lands in a numbered cycle.
+    assert all(r["cycle_id"] is not None for r in rows)
+
+
+class _SarOnlyProvider(_FakeProvider):
+    """An archive whose only scenes are SAR: nothing carries NDVI to segment."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._scenes = [
+            SimpleNamespace(
+                date=d, sensor="S1", sensor_group="sar", extra={},
+                raster=_raster(10.0, 3 * W, 3 * H), bands={b: object() for b in SAR},
+            )
+            for d in DATES
+        ]
+
+
+class _FlatOpticalProvider(_FakeProvider):
+    """Optical dates but a constant NDVI: no season to segment, so the DOY proxy."""
+
+    def read_band(self, date, band, record=None):
+        h, w = self._scenes[DATES.index(date)].raster.height, self._scenes[DATES.index(date)].raster.width
+        yy, xx = np.mgrid[0:h, 0:w]
+        return 0.5 + 0.01 * np.sin(xx / 3.0) + 0.01 * np.cos(yy / 2.0)
+
+
+def test_cycle_fallback_is_named_not_silent(monkeypatch):
+    """When the extractor yields no cycle path, the DOY proxy fills tau and is named."""
+    # The real extractor segments a cycle out of almost anything (even flat NDVI
+    # yields one span), so exercise the no-cycle branch by stubbing the extractor
+    # to return an empty timeline — the condition the DOY fallback exists for.
+    monkeypatch.setattr(
+        B.ce, "extract_field_cycles",
+        lambda *a, **k: {"cycles": [], "timeline": []},
+    )
+    res = _runner(_FlatOpticalProvider()).run_archive(workers=1)
+
+    cyc = res["methods"]["cycle_extraction"]
+    assert cyc["status"] == "fallback", cyc
+    assert cyc["fields_on_doy_fallback"] == 2
+    assert cyc["fields_with_cycle_path"] == 0
+    assert "not phenology-aware" in res["methods"]["phenology_robust_z"]["note"]
+    assert res["methods"]["phenology_robust_z"]["status"] == "fallback"
+    # The fallback still fills a tau (a day-of-year proxy) so scoring does not
+    # stall, and it names the cycle as unassigned rather than inventing one.
+    rows = _rows(res)
+    assert all(r["tau"] is not None for r in rows)
+    assert all(r["cycle_id"] is None for r in rows)
 
 
 def test_resume_reuses_only_a_matching_cache(tmp_path, monkeypatch):
