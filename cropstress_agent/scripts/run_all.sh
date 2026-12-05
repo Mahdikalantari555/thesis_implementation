@@ -5,6 +5,7 @@
 #   ./scripts/run_all.sh                 # full run: verify + launch
 #   ./scripts/run_all.sh --checks-only   # tests + dataset validation, no server
 #   PORT=8001 ./scripts/run_all.sh       # launch on another port
+#   FR_PORT=5174 ./scripts/run_all.sh   # frontend dev server on another port
 #
 # Uses the geo micromamba environment explicitly (no system Python, no keys).
 # ---------------------------------------------------------------------------
@@ -17,10 +18,11 @@ PY="$GEO_ENV/bin/python"
 MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-/home/mahdi/micromamba}"
 export MAMBA_ROOT_PREFIX
 
-RUN_TESTS=1 RUN_VALIDATION=1 RUN_WARM=1 RUN_FRONTEND=1 RUN_SERVER=1
+RUN_TESTS=1 RUN_VALIDATION=1 RUN_WARM=1 RUN_FRONTEND=1 RUN_SERVER=1 RUN_DEV_UI=1
 FORCE_DEMO=0
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8000}"
+FR_PORT="${FR_PORT:-5173}"
 VALIDATE_DATES="${VALIDATE_DATES:-5}"
 VALIDATE_ROOT="${VALIDATE_ROOT:-}"
 PRODUCT="${PRODUCT:-}"
@@ -36,9 +38,11 @@ Options:
   --no-validate        Skip scripts/validate_real_dataset.py.
   --no-warm            Skip detection-cache warming.
   --no-frontend        Skip the frontend build (still serves an existing build).
+  --no-dev-ui          Do not start the Vite dev server (UI only on the API port).
   --no-server          Run all checks/setup but do not start the API server.
   --force-demo         Regenerate the synthetic demo dataset.
   --port N             Server port (default 8000; honours $PORT).
+  --fr-port N          Frontend dev-server port (default 5173; honours $FR_PORT).
   --host ADDR          Server bind address (default 0.0.0.0).
   --dates N            Max scene dates in dataset validation (default 5).
   --validate-root PATH Override the dataset root used by validation.
@@ -46,18 +50,20 @@ Options:
                        (default: landsat_c2_level2 for the real archive).
   -h, --help           Show this help.
 
-Environment: GEO_ENV, PORT, HOST, VALIDATE_DATES, VALIDATE_ROOT, PRODUCT,
+Environment: GEO_ENV, PORT, FR_PORT, HOST, VALIDATE_DATES, VALIDATE_ROOT, PRODUCT,
              VALIDATE_OUT, DATA_PROVIDER, PRODUCT.
 USAGE
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --checks-only) RUN_WARM=0; RUN_FRONTEND=0; RUN_SERVER=0 ;;
+    --checks-only) RUN_WARM=0; RUN_FRONTEND=0; RUN_SERVER=0; RUN_DEV_UI=0 ;;
     --no-tests) RUN_TESTS=0 ;;
     --no-validate) RUN_VALIDATION=0 ;;
     --no-warm) RUN_WARM=0 ;;
     --no-frontend) RUN_FRONTEND=0 ;;
+    --no-dev-ui) RUN_DEV_UI=0 ;;
+    --fr-port) FR_PORT="${2:?--fr-port needs a value}"; shift ;;
     --no-server) RUN_SERVER=0 ;;
     --force-demo) FORCE_DEMO=1 ;;
     --port) PORT="${2:?--port needs a value}"; shift ;;
@@ -171,7 +177,7 @@ fi
 
 # --- Launch ---------------------------------------------------------------
 if [ "$RUN_SERVER" -eq 1 ]; then
-  step "Checking port $HOST:$PORT"
+  step "Checking ports $HOST:$PORT (API) and 127.0.0.1:$FR_PORT (frontend)"
   if $PY - "$HOST" "$PORT" <<'PY'
 import socket, sys
 s = socket.socket()
@@ -184,11 +190,27 @@ PY
   then
     fail "port $PORT is already in use (set PORT=8001 or stop the existing server)."
   fi
+  if [ "$RUN_DEV_UI" -eq 1 ] && $PY - "127.0.0.1" "$FR_PORT" <<'PY'
+import socket, sys
+s = socket.socket()
+s.settimeout(0.3)
+try:
+    sys.exit(0 if s.connect_ex((sys.argv[1], int(sys.argv[2]))) == 0 else 1)
+finally:
+    s.close()
+PY
+  then
+    fail "frontend port $FR_PORT is already in use (set FR_PORT=5174 or stop that process)."
+  fi
 
   step "Starting CropStress Agent API on http://localhost:$PORT"
   PYTHONPATH="$ROOT/backend" $PY -X utf8 backend/run.py --host "$HOST" --port "$PORT" &
   SERVER_PID=$!
-  trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+  FRONTEND_PID=""
+  export API_PORT="$PORT"
+  # The dev server runs in its own process group so npm/vite exit with this script.
+  trap '[ -z "$FRONTEND_PID" ] || kill -- "-$FRONTEND_PID" 2>/dev/null || true
+         kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
   echo "[run_all] waiting for /api/health ..."
   ready=0
@@ -204,7 +226,15 @@ PY
   done
   [ "$ready" -eq 1 ] || fail "server did not become healthy within 60 s."
 
-  echo "[run_all] READY: http://localhost:$PORT  (Ctrl+C to stop)"
+  if [ "$RUN_DEV_UI" -eq 1 ]; then
+    step "Starting frontend dev server on http://localhost:$FR_PORT"
+    command -v npm >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 \
+      || fail "npm/setsid not found; the API is still up on port $PORT (or re-run with --no-dev-ui)."
+    setsid npm run dev --prefix frontend -- --port "$FR_PORT" &
+    FRONTEND_PID=$!
+  fi
+
+  echo "[run_all] READY: API http://localhost:$PORT$([ "$RUN_DEV_UI" -eq 1 ] && echo "  UI http://localhost:$FR_PORT")  (Ctrl+C to stop)"
   wait "$SERVER_PID"
 else
   step "All requested checks completed; no server started."
