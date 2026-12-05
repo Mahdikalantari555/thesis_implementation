@@ -426,8 +426,12 @@ class MultiMethodBenchmarkRunner:
                     q_aligned = reproject_to_reference(
                         qmask.astype(np.float64), sc.raster, anchor, resampling_mode="nearest"
                     )
-                    qa_valid[t] = np.where(np.isfinite(q_aligned), q_aligned >= 0.5, False)
-            except Exception:
+                    # q_aligned lives on the anchor raster grid (rows, cols);
+                    # select only the field pixels to match qa_valid[t]'s (n_px,) shape.
+                    q_px = q_aligned[rows, cols]
+                    qa_valid[t] = np.where(np.isfinite(q_px), q_px >= 0.5, False)
+            except Exception as exc:
+                logger.warning("QA mask alignment failed for %s: %r", sc.date, exc)
                 qa_valid[t] = False
 
             for j, band in enumerate(feat_names):
