@@ -222,7 +222,9 @@ def run_smoke() -> int:
     assert normalize_fraction(95.0, "--min-band-coverage") == 0.95
     assert normalize_fraction(0.95, "--min-band-coverage") == 0.95
     cli = parse_args(["--out", "/tmp/s2-test", "--max-cloud-percent", "15", "--mask-clouds"])
-    assert cli.output == Path("/tmp/s2-test")\n    default_cli = parse_args(["--out", "/tmp/s2-test"])\n    assert default_cli.mask_clouds is False
+    assert cli.output == Path("/tmp/s2-test")
+    default_cli = parse_args(["--out", "/tmp/s2-test"])
+    assert default_cli.mask_clouds is False
     assert cli.max_cloud_percent == 15.0 and cli.mask_clouds is True
     rows = [
         {"date": "2025-01-01", "item_id": "synthetic-a"},
