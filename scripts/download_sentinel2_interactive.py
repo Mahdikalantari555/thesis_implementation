@@ -11,10 +11,26 @@ Screening policy (ROI pixels only):
 - SCL no-data (0) and defective/saturated (1) pixels must both be absent.
 - STAC eo:cloud_cover is displayed as metadata, never used as the pixel QA.
 
-Run from the thesis repository:
-    python -X utf8 scripts/download_sentinel2_interactive.py \\
-        --roi ../Data/RoI/Farms_subset.geojson --start 2020-01-01 --end 2025-12-31
+Examples (run from the thesis repository):
 
+1) Screen scenes with at most 20% ROI cloud, then interactively select dates:
+    python -X utf8 scripts/download_sentinel2_interactive.py \\
+        --roi ../Data/RoI/Farms_subset.geojson \\
+        --start 2020-01-01 --end 2025-12-31 \\
+        --max-cloud-percent 20 --out ../Data/Processed/s2_l2a \\
+        --resolution 20 --min-band-coverage 95 \\
+        --workers 8 --download-workers 4 --mask
+
+2) Same workflow, but keep the rectangular clipped pixels outside the ROI:
+    python -X utf8 scripts/download_sentinel2_interactive.py \\
+        --roi ../Data/RoI/Farms_subset.geojson \\
+        --start 2020-01-01 --end 2025-12-31 \\
+        --max-cloud-percent 10 --out ../Data/Processed/s2_l2a \\
+        --no-mask --limit 0
+
+Cloud percentage is measured from SCL pixels inside the ROI (not STAC metadata).
+--min-band-coverage accepts either a fraction (0.95) or percentage (95).
+Masking is opt-in; --mask sets pixels outside the ROI geometry to nodata.
 GeoDataEngine source can be supplied with GEODATAENGINE_SRC if it is not in
 the sibling Projects/GeoDataEngine checkout.
 """
@@ -77,12 +93,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--roi", type=Path, default=_REPO.parent / "Data" / "RoI" / "Farms_subset.geojson")
     parser.add_argument("--start", default="2020-01-01", help="Inclusive start date (YYYY-MM-DD)")
     parser.add_argument("--end", default="2025-12-31", help="Inclusive end date (YYYY-MM-DD)")
-    parser.add_argument("--output", type=Path, default=_REPO.parent / "Data" / "Processed" / "satellite" / "mpc_sentinel2_l2a_farms_subset_2020_2025")
-    parser.add_argument("--max-cloud", type=float, default=DEFAULT_CLOUD_LIMIT,
-                        help="Maximum SCL-derived ROI cloud fraction (0..1; default 0.20)")
+    parser.add_argument("--output", "--out", dest="output", type=Path,
+                        default=_REPO.parent / "Data" / "Processed" / "satellite" / "mpc_sentinel2_l2a_farms_subset_2020_2025",
+                        help="Output directory (--out is an alias)")
+    cloud_group = parser.add_mutually_exclusive_group()
+    cloud_group.add_argument("--max-cloud-percent", type=float, default=None,
+                             help="Maximum SCL cloud percentage inside ROI (0..100; default 20)")
+    cloud_group.add_argument("--max-cloud", type=float, default=None,
+                             help=argparse.SUPPRESS)
+    parser.add_argument("--mask", dest="mask_roi", action="store_true",
+                        help="Mask pixels outside the exact ROI geometry to nodata")
+    parser.add_argument("--no-mask", dest="mask_roi", action="store_false",
+                        help="Keep pixels outside the ROI geometry (default)")
+    parser.set_defaults(mask_roi=False)
     parser.add_argument("--resolution", type=float, default=10.0)
     parser.add_argument("--min-band-coverage", type=float, default=0.95,
-                        help="Minimum valid red-band coverage required by GeoDataEngine")
+                        help="Minimum valid red-band coverage (fraction 0..1 or percent 0..100)")
     parser.add_argument("--bands", default=DEFAULT_BANDS,
                         help="Comma-separated GeoDataEngine band names")
     parser.add_argument("--workers", type=int, default=8, help="Parallel SCL screening workers")
@@ -311,6 +337,46 @@ def interactive_select(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return chosen
 
 
+def normalize_fraction(value: float, option_name: str) -> float:
+    """Accept a fraction (0..1) or percentage (0..100)."""
+    if not 0.0 <= value <= 100.0:
+        raise ValueError(f"{option_name} must be between 0 and 100")
+    return value / 100.0 if value > 1.0 else value
+
+
+def mask_scene_to_roi(scene_dir: Path, roi_wgs84) -> list[str]:
+    """Set pixels outside the exact ROI geometry to each raster's nodata value."""
+    masked: list[str] = []
+    for raster_path in sorted(scene_dir.glob("*.tif")):
+        temporary_path = raster_path.with_name(raster_path.stem + ".masked.tmp.tif")
+        with rasterio.open(raster_path) as source:
+            if source.crs is None:
+                raise RuntimeError(f"Cannot mask raster without CRS: {raster_path}")
+            roi_native = transform_geometry(
+                Transformer.from_crs("EPSG:4326", source.crs, always_xy=True).transform,
+                roi_wgs84,
+            )
+            inside = geometry_mask(
+                [mapping(roi_native)],
+                out_shape=(source.height, source.width),
+                transform=source.transform,
+                invert=True,
+                all_touched=False,
+            )
+            profile = source.profile.copy()
+            nodata = source.nodata
+            if nodata is None:
+                nodata = -9999
+                profile["nodata"] = nodata
+            data = source.read()
+            data[:, ~inside] = nodata
+            with rasterio.open(temporary_path, "w", **profile) as target:
+                target.write(data)
+        temporary_path.replace(raster_path)
+        masked.append(raster_path.name)
+    return masked
+
+
 def download_selected(
     fetcher: SentinelPlanetaryComputerFetcher,
     selected: list[dict[str, Any]],
@@ -320,6 +386,7 @@ def download_selected(
     output: Path,
     resolution: float,
     min_coverage: float,
+    mask_roi: bool,
 ) -> list[dict[str, Any]]:
     output.mkdir(parents=True, exist_ok=True)
     settings = CompressionSettings()
@@ -353,6 +420,7 @@ def download_selected(
                 settings=settings,
             )
             mtl_path = fetcher._create_mtl_metadata(item, scene_dir)
+            masked_bands = mask_scene_to_roi(scene_dir, roi_wgs84) if mask_roi else []
             band_names = sorted(files)
             row = {
                 **record,
@@ -360,6 +428,8 @@ def download_selected(
                 "directory": str(scene_dir),
                 "bands": ",".join(band_names),
                 "mtl_file": str(mtl_path),
+                "roi_mask_applied": bool(mask_roi),
+                "masked_bands": ",".join(masked_bands),
             }
             manifest.append(row)
             print(f"  DONE: {len(band_names)} bands -> {scene_dir}")
@@ -382,14 +452,26 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.smoke:
         return run_smoke()
-    if not 0.0 <= args.max_cloud <= 1.0:
-        raise SystemExit("--max-cloud must be between 0 and 1 (e.g. 0.20)")
+    if args.max_cloud_percent is not None:
+        cloud_limit = args.max_cloud_percent / 100.0
+        if not 0.0 <= args.max_cloud_percent <= 100.0:
+            raise SystemExit("--max-cloud-percent must be between 0 and 100")
+    elif args.max_cloud is not None:
+        if not 0.0 <= args.max_cloud <= 1.0:
+            raise SystemExit("Legacy --max-cloud must be between 0 and 1 (e.g. 0.20)")
+        cloud_limit = args.max_cloud
+    else:
+        cloud_limit = DEFAULT_CLOUD_LIMIT
     if args.workers < 1:
         raise SystemExit("--workers must be >= 1")
     if args.download_workers < 1:
         raise SystemExit("--download-workers must be >= 1")
-    if args.min_band_coverage <= 0.0 or args.min_band_coverage > 1.0:
-        raise SystemExit("--min-band-coverage must be in (0, 1]")
+    try:
+        min_band_coverage = normalize_fraction(args.min_band_coverage, "--min-band-coverage")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if min_band_coverage <= 0.0:
+        raise SystemExit("--min-band-coverage must be greater than zero")
 
     start, end = parse_date_range(args.start, args.end)
     roi, bbox = load_roi(args.roi)
@@ -403,9 +485,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Collection : {COLLECTION}")
     print(f"ROI        : {args.roi}")
     print(f"Date range : {start.date()} .. {end.date()} (inclusive)")
-    print(f"Cloud limit: {args.max_cloud:.1%} (measured from SCL pixels inside ROI)")
+    print(f"Cloud limit: {cloud_limit:.1%} (measured from SCL pixels inside ROI)")
     print(f"Resolution : {args.resolution:g} m")
-    print(f"Band coverage: {args.min_band_coverage:.1%} (red-band valid pixels)")
+    print(f"Band coverage: {min_band_coverage:.1%} (red-band valid pixels)")
+    print(f"ROI mask  : {'enabled' if args.mask_roi else 'disabled'}")
     print(f"Bands      : {', '.join(bands)}")
     print(f"Workers    : screening={args.workers}, band-download={args.download_workers}")
     print(f"Output     : {args.output}")
@@ -434,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
 
     records: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = {pool.submit(screen_item, item, roi, args.max_cloud): item for item in covered}
+        futures = {pool.submit(screen_item, item, roi, cloud_limit): item for item in covered}
         for future in tqdm(as_completed(futures), total=len(futures), desc="SCL screening", unit="scene"):
             records.append(future.result())
     records.sort(key=lambda row: (row["date"], row["tile"], row["item_id"]))
@@ -454,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         print("No scenes passed the pixel-level SCL criteria. Nothing was downloaded.")
         return 0
 
-    display_candidates(qualifying, args.max_cloud)
+    display_candidates(qualifying, cloud_limit)
     selected = interactive_select(qualifying)
     if not selected:
         print("No download requested.")
@@ -474,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     manifest = download_selected(
         fetcher, selected, items_by_id, roi, bbox, args.output,
-        args.resolution, args.min_band_coverage,
+        args.resolution, min_band_coverage, args.mask_roi,
     )
     args.output.mkdir(parents=True, exist_ok=True)
     manifest_path = args.output / "download_manifest.csv"
@@ -487,10 +570,12 @@ def main(argv: list[str] | None = None) -> int:
         "collection": COLLECTION,
         "roi": str(args.roi),
         "date_range": {"start": args.start, "end": args.end},
-        "scl_cloud_limit": args.max_cloud,
+        "scl_cloud_limit_fraction": cloud_limit,
+        "scl_cloud_limit_percent": cloud_limit * 100.0,
+        "roi_mask_applied": args.mask_roi,
         "scl_cloud_classes": sorted(SCL_CLOUD_CLASSES),
         "resolution_m": args.resolution,
-        "min_band_coverage": args.min_band_coverage,
+        "min_band_coverage": min_band_coverage,
         "bands": bands,
         "screening_workers": args.workers,
         "download_workers": args.download_workers,
