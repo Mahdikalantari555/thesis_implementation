@@ -103,7 +103,10 @@ notes.md
 # Data artifacts
 data/.tmp*
 .tmp-esbuild/
-/data/
+/data/*
+!data/Scripts/
+!data/Scripts/**
+
 
 # Large generated platform data (regenerate via scripts/export_platform_data.py)
 platform/src/data/series_khuzestan.json

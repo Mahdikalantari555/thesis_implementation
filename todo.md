@@ -123,3 +123,41 @@ These tasks correspond to `openspec/changes/multi-method-anomaly-benchmark-and-d
 - [x] Two source pixel grids (30.0 m and 29.9055 m) unified on one canonical 30 m grid; 63 `L30` + 80 `S30` scenes nearest-neighbour resampled (no interpolated values), flagged per scene in `resampled_to_grid`.
 - [x] Verified: 632/632 scenes written, zero NaN/non-finite reflectance, 4 source-vs-zarr parity spot checks exact, xarray opens both groups, `.progress.jsonl` and `.build_report.json` committed beside the store.
 - [ ] Open: decide whether downstream consumers should read this cube instead of the per-scene GeoTIFF directory; no existing script was switched over.
+
+---
+
+## 7. Open 2026-12-05 — HLS cycle boundaries are NOT validated (owner critique)
+
+Owner review of `PINN/cycles/pngs/field_191_R11-18.png` and
+`field_192_R11-16.png` rejected the current SAVI-led boundary interpretation:
+a sharp NDVI/SAVI drop can be an **anomaly to preserve**, not a cycle to cut.
+
+Evidence added (spatial check, no labels claimed):
+`PINN/cycles/spatial_check.py` + `spatial_check_191_192.{md,parquet,png,json}`,
+`spatial_check_191_192_windows.parquet`, `spatial_check_zoom_{191,192}.{parquet,png}`.
+- Field 191, 2022-11-01: the dip appears on the same S30 scene in all five
+  adjacent farms, then the target recovers within 5–20 days; the real
+  asynchronous harvest of neighbours 190/192/234 happens in December. The
+  detector boundary is not defensible as a cycle end.
+- Field 192, 2021-05-05: the dip is matched by active neighbour 191 and both
+  recover by 2021-05-15…05-30; L30 and S30 agree (not a single-sensor artifact).
+  Looks like a temporary within-cycle dip, not harvest.
+
+Open questions (surface before any detector/model change):
+1. **Architecture**: replace hard cycle segmentation as a prerequisite with
+   Soft Phenology + Anomaly Detection — per-date stage probabilities
+   `P(Dormant/Greenup/Development/Peak/Senescence/Harvest)`, anomaly as robust
+   temporal residual conditioned on those probabilities. Owner's proposed
+   components: robust Whittaker, derivative features, Hidden Semi-Markov state
+   durations, persistent change-points for harvest, min-duration +
+   cumulative-greenness for short cycles, Huber residual for anomalies.
+   Durations must come from real sugarcane data / management calendar, not
+   arbitrary constants.
+2. **Physics loss**: add a robust temporal residual term
+   `L_temporal = Σ m_i,t ρ(ΔB_pred − ΔB_obs)` with validity/phenology gate `m`
+   and Huber `ρ`; do not smooth away unexpected drops — preserve residuals for
+   the stress model.
+3. **Decision needed**: do we keep the 2026-12-05 cycle tables at all? They are
+   currently only L2 candidate boundaries; no L4 harvest agreement, and the two
+   reviewed examples are now contradicted by the spatial evidence above.
+4. No detector change, no retraining and no commit has been made on this critique.
