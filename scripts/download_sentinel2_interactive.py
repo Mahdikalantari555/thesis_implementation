@@ -86,6 +86,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Comma-separated GeoDataEngine band names")
     parser.add_argument("--workers", type=int, default=8, help="Parallel SCL screening workers")
     parser.add_argument("--limit", type=int, default=0, help="Optional catalog item cap (0 = unlimited)")
+    parser.add_argument("--smoke", action="store_true", help="Run offline synthetic self-checks; do not contact MPC or write scene data")
     return parser.parse_args(argv)
 
 
@@ -154,21 +155,52 @@ def _scl_roi_pixels(item: Any, roi_wgs84) -> tuple[np.ndarray, dict[str, Any]]:
     return values, {"shape": list(scl.shape), "roi_pixels": int(values.size)}
 
 
+def scl_metrics(values: np.ndarray) -> dict[str, Any]:
+    """Compute SCL fractions from a one-dimensional array of ROI pixels."""
+    values = np.asarray(values)
+    if values.size == 0:
+        raise ValueError("No SCL pixels inside ROI")
+    total = int(values.size)
+    return {
+        "cloud_fraction": float(np.count_nonzero(np.isin(values, tuple(SCL_CLOUD_CLASSES))) / total),
+        "nodata_fraction": float(np.count_nonzero(values == SCL_NODATA_CLASS) / total),
+        "defective_fraction": float(np.count_nonzero(values == SCL_DEFECTIVE_CLASS) / total),
+        "roi_pixels": total,
+    }
+
+
 def measure_scl(item: Any, roi_wgs84) -> dict[str, Any]:
     values, details = _scl_roi_pixels(item, roi_wgs84)
-    total = int(values.size)
-    nodata_fraction = float(np.count_nonzero(values == SCL_NODATA_CLASS) / total)
-    defective_fraction = float(np.count_nonzero(values == SCL_DEFECTIVE_CLASS) / total)
-    cloud_fraction = float(np.count_nonzero(np.isin(values, tuple(SCL_CLOUD_CLASSES))) / total)
     return {
-        "cloud_fraction": cloud_fraction,
-        "nodata_fraction": nodata_fraction,
-        "defective_fraction": defective_fraction,
-        "roi_pixels": total,
+        **scl_metrics(values),
         "scl_window_shape": f"{details['shape'][0]}x{details['shape'][1]}",
         "status": "ok",
         "reason": None,
     }
+
+
+def run_smoke() -> int:
+    """Offline deterministic checks using an explicitly synthetic SCL fixture."""
+    fixture = np.array([2, 4, 5, 6, 7, 3, 8, 9, 10, 11, 0, 1], dtype=np.uint8)
+    metrics = scl_metrics(fixture)
+    assert metrics["cloud_fraction"] == 5 / 12
+    assert metrics["nodata_fraction"] == 1 / 12
+    assert metrics["defective_fraction"] == 1 / 12
+    rows = [
+        {"date": "2025-01-01", "item_id": "synthetic-a"},
+        {"date": "2025-01-02", "item_id": "synthetic-b"},
+    ]
+    assert [row["item_id"] for row in parse_selection("1,2025-01-02", rows)] == [
+        "synthetic-a", "synthetic-b"
+    ]
+    assert len(parse_selection("all", rows)) == 2
+    print(
+        "SMOKE PASS (synthetic fixture only): "
+        f"cloud={metrics['cloud_fraction']:.1%}, "
+        f"nodata={metrics['nodata_fraction']:.1%}, "
+        f"defective={metrics['defective_fraction']:.1%}, selection=PASS"
+    )
+    return 0
 
 
 def screen_item(item: Any, roi_wgs84, cloud_limit: float) -> dict[str, Any]:
@@ -344,6 +376,8 @@ def download_selected(
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.smoke:
+        return run_smoke()
     if not 0.0 <= args.max_cloud <= 1.0:
         raise SystemExit("--max-cloud must be between 0 and 1 (e.g. 0.20)")
     if args.workers < 1:
