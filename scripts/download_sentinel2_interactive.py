@@ -217,6 +217,11 @@ def run_smoke() -> int:
     assert metrics["cloud_fraction"] == 5 / 12
     assert metrics["nodata_fraction"] == 1 / 12
     assert metrics["defective_fraction"] == 1 / 12
+    assert normalize_fraction(95.0, "--min-band-coverage") == 0.95
+    assert normalize_fraction(0.95, "--min-band-coverage") == 0.95
+    cli = parse_args(["--out", "/tmp/s2-test", "--max-cloud-percent", "15", "--mask"])
+    assert cli.output == Path("/tmp/s2-test")
+    assert cli.max_cloud_percent == 15.0 and cli.mask_roi is True
     rows = [
         {"date": "2025-01-01", "item_id": "synthetic-a"},
         {"date": "2025-01-02", "item_id": "synthetic-b"},
@@ -365,10 +370,13 @@ def mask_scene_to_roi(scene_dir: Path, roi_wgs84) -> list[str]:
             )
             profile = source.profile.copy()
             nodata = source.nodata
-            if nodata is None:
-                nodata = -9999
-                profile["nodata"] = nodata
             data = source.read()
+            if nodata is None:
+                if np.issubdtype(data.dtype, np.integer):
+                    nodata = int(np.iinfo(data.dtype).max)
+                else:
+                    nodata = -9999.0
+                profile["nodata"] = nodata
             data[:, ~inside] = nodata
             with rasterio.open(temporary_path, "w", **profile) as target:
                 target.write(data)
