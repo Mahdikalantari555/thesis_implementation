@@ -339,14 +339,28 @@ def download_selected(
         scene_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n[{index}/{len(selected)}] Downloading {record['date']} | {record['tile']} | {record['item_id']}")
         try:
-            files = fetcher.download_and_clip_bands(
-                item,
-                bbox,
-                scene_dir,
-                resolution=resolution,
-                min_coverage_ratio=min_coverage,
-                settings=settings,
-            )
+            # GeoDataEngine's current Sentinel downloader evaluates
+            # "not red_data" after red_data becomes a NumPy array in its
+            # multi-band loop. Calling it once per band avoids that ambiguous
+            # array truth-value bug without patching or forking GeoDataEngine.
+            files: dict[str, Path] = {}
+            requested_bands = list(fetcher.bands)
+            try:
+                for band in requested_bands:
+                    fetcher.bands = [band]
+                    band_files = fetcher.download_and_clip_bands(
+                        item,
+                        bbox,
+                        scene_dir,
+                        resolution=resolution,
+                        # Validate actual coverage on red only. QA bands often
+                        # contain zero for valid clear pixels.
+                        min_coverage_ratio=min_coverage if band == "red" else 0.0,
+                        settings=settings,
+                    )
+                    files.update(band_files)
+            finally:
+                fetcher.bands = requested_bands
             mtl_path = fetcher._create_mtl_metadata(item, scene_dir)
             fetcher._write_roi_sidecar(scene_dir, roi_wgs84)
             band_names = sorted(files)
@@ -390,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
     bands = [part.strip() for part in args.bands.split(",") if part.strip()]
     if "scl" not in bands:
         raise SystemExit("The download band list must include 'scl' for QA provenance")
+    if "red" not in bands:
+        raise SystemExit("The download band list must include 'red' for valid-pixel coverage validation")
 
     print("GeoDataEngine / Microsoft Planetary Computer")
     print(f"Collection : {COLLECTION}")
