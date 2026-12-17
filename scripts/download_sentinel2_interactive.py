@@ -19,18 +19,20 @@ Examples (run from the thesis repository):
         --start 2020-01-01 --end 2025-12-31 \\
         --max-cloud-percent 20 --out ../Data/Processed/s2_l2a \\
         --resolution 20 --min-band-coverage 95 \\
-        --workers 8 --download-workers 4 --mask
+        --workers 8 --download-workers 4 --mask-clouds
 
-2) Same workflow, but keep the rectangular clipped pixels outside the ROI:
+2) Same workflow, but do not mask cloudy pixels (default):
     python -X utf8 scripts/download_sentinel2_interactive.py \\
         --roi ../Data/RoI/Farms_subset.geojson \\
         --start 2020-01-01 --end 2025-12-31 \\
         --max-cloud-percent 10 --out ../Data/Processed/s2_l2a \\
-        --no-mask --limit 0
+        --no-mask-clouds --limit 0
 
 Cloud percentage is measured from SCL pixels inside the ROI (not STAC metadata).
 --min-band-coverage accepts either a fraction (0.95) or percentage (95).
-Masking is opt-in; --mask sets pixels outside the ROI geometry to nodata.
+Cloud masking is disabled by default. --mask-clouds masks SCL cloud, shadow,
+cirrus, snow, no-data and defective pixels in spectral bands only.
+--no-mask-clouds explicitly disables cloud masking.
 GeoDataEngine source can be supplied with GEODATAENGINE_SRC if it is not in
 the sibling Projects/GeoDataEngine checkout.
 """
@@ -101,11 +103,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              help="Maximum SCL cloud percentage inside ROI (0..100; default 20)")
     cloud_group.add_argument("--max-cloud", type=float, default=None,
                              help=argparse.SUPPRESS)
-    parser.add_argument("--mask", dest="mask_roi", action="store_true",
-                        help="Mask pixels outside the exact ROI geometry to nodata")
-    parser.add_argument("--no-mask", dest="mask_roi", action="store_false",
-                        help="Keep pixels outside the ROI geometry (default)")
-    parser.set_defaults(mask_roi=False)
+    parser.add_argument("--mask-clouds", dest="mask_clouds", action="store_true",
+                        help="Mask SCL cloud/shadow/cirrus/snow and invalid pixels in spectral bands")
+    parser.add_argument("--no-mask-clouds", dest="mask_clouds", action="store_false",
+                        help="Do not mask cloudy pixels (default)")
+    parser.set_defaults(mask_clouds=False)
     parser.add_argument("--resolution", type=float, default=10.0)
     parser.add_argument("--min-band-coverage", type=float, default=0.95,
                         help="Minimum valid red-band coverage (fraction 0..1 or percent 0..100)")
@@ -219,9 +221,9 @@ def run_smoke() -> int:
     assert metrics["defective_fraction"] == 1 / 12
     assert normalize_fraction(95.0, "--min-band-coverage") == 0.95
     assert normalize_fraction(0.95, "--min-band-coverage") == 0.95
-    cli = parse_args(["--out", "/tmp/s2-test", "--max-cloud-percent", "15", "--mask"])
-    assert cli.output == Path("/tmp/s2-test")
-    assert cli.max_cloud_percent == 15.0 and cli.mask_roi is True
+    cli = parse_args(["--out", "/tmp/s2-test", "--max-cloud-percent", "15", "--mask-clouds"])
+    assert cli.output == Path("/tmp/s2-test")\n    default_cli = parse_args(["--out", "/tmp/s2-test"])\n    assert default_cli.mask_clouds is False
+    assert cli.max_cloud_percent == 15.0 and cli.mask_clouds is True
     rows = [
         {"date": "2025-01-01", "item_id": "synthetic-a"},
         {"date": "2025-01-02", "item_id": "synthetic-b"},
@@ -349,35 +351,47 @@ def normalize_fraction(value: float, option_name: str) -> float:
     return value / 100.0 if value > 1.0 else value
 
 
-def mask_scene_to_roi(scene_dir: Path, roi_wgs84) -> list[str]:
-    """Set pixels outside the exact ROI geometry to each raster's nodata value."""
+def mask_cloudy_pixels(scene_dir: Path) -> list[str]:
+    """Apply SCL cloud/invalid classes to spectral reflectance bands only."""
+    scl_path = scene_dir / "scl.tif"
+    if not scl_path.is_file():
+        raise FileNotFoundError(f"Cloud masking requires SCL raster: {scl_path}")
+    with rasterio.open(scl_path) as scl_source:
+        scl = scl_source.read(1)
+        scl_transform, scl_crs = scl_source.transform, scl_source.crs
+        if scl_crs is None:
+            raise RuntimeError("SCL raster has no CRS")
+        scl_width, scl_height = scl_source.width, scl_source.height
+
+    invalid_classes = set(SCL_CLOUD_CLASSES) | {SCL_NODATA_CLASS, SCL_DEFECTIVE_CLASS}
     masked: list[str] = []
     for raster_path in sorted(scene_dir.glob("*.tif")):
+        if raster_path.stem.lower() in {"scl", "qa60"}:
+            continue
         temporary_path = raster_path.with_name(raster_path.stem + ".masked.tmp.tif")
         with rasterio.open(raster_path) as source:
             if source.crs is None:
-                raise RuntimeError(f"Cannot mask raster without CRS: {raster_path}")
-            roi_native = transform_geometry(
-                Transformer.from_crs("EPSG:4326", source.crs, always_xy=True).transform,
-                roi_wgs84,
-            )
-            inside = geometry_mask(
-                [mapping(roi_native)],
-                out_shape=(source.height, source.width),
-                transform=source.transform,
-                invert=True,
-                all_touched=False,
-            )
+                raise RuntimeError(f"Raster has no CRS: {raster_path}")
+            if (source.crs == scl_crs and source.transform == scl_transform
+                    and source.width == scl_width and source.height == scl_height):
+                target_scl = scl
+            else:
+                from rasterio.warp import Resampling, reproject
+                target_scl = np.zeros((source.height, source.width), dtype=scl.dtype)
+                reproject(
+                    source=scl, destination=target_scl,
+                    src_transform=scl_transform, src_crs=scl_crs,
+                    dst_transform=source.transform, dst_crs=source.crs,
+                    resampling=Resampling.nearest,
+                )
+            invalid = np.isin(target_scl, tuple(invalid_classes))
             profile = source.profile.copy()
-            nodata = source.nodata
             data = source.read()
+            nodata = source.nodata
             if nodata is None:
-                if np.issubdtype(data.dtype, np.integer):
-                    nodata = int(np.iinfo(data.dtype).max)
-                else:
-                    nodata = -9999.0
+                nodata = int(np.iinfo(data.dtype).max) if np.issubdtype(data.dtype, np.integer) else -9999.0
                 profile["nodata"] = nodata
-            data[:, ~inside] = nodata
+            data[:, invalid] = nodata
             with rasterio.open(temporary_path, "w", **profile) as target:
                 target.write(data)
         temporary_path.replace(raster_path)
@@ -394,7 +408,7 @@ def download_selected(
     output: Path,
     resolution: float,
     min_coverage: float,
-    mask_roi: bool,
+    mask_clouds: bool,
 ) -> list[dict[str, Any]]:
     output.mkdir(parents=True, exist_ok=True)
     settings = CompressionSettings()
@@ -428,7 +442,7 @@ def download_selected(
                 settings=settings,
             )
             mtl_path = fetcher._create_mtl_metadata(item, scene_dir)
-            masked_bands = mask_scene_to_roi(scene_dir, roi_wgs84) if mask_roi else []
+            masked_bands = mask_cloudy_pixels(scene_dir) if mask_clouds else []
             band_names = sorted(files)
             row = {
                 **record,
@@ -436,8 +450,8 @@ def download_selected(
                 "directory": str(scene_dir),
                 "bands": ",".join(band_names),
                 "mtl_file": str(mtl_path),
-                "roi_mask_applied": bool(mask_roi),
-                "masked_bands": ",".join(masked_bands),
+                "cloud_mask_applied": bool(mask_clouds),
+                "cloud_masked_bands": ",".join(masked_bands),
             }
             manifest.append(row)
             print(f"  DONE: {len(band_names)} bands -> {scene_dir}")
@@ -496,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Cloud limit: {cloud_limit:.1%} (measured from SCL pixels inside ROI)")
     print(f"Resolution : {args.resolution:g} m")
     print(f"Band coverage: {min_band_coverage:.1%} (red-band valid pixels)")
-    print(f"ROI mask  : {'enabled' if args.mask_roi else 'disabled'}")
+    print(f"Cloud mask: {'enabled' if args.mask_clouds else 'disabled (default)'}")
     print(f"Bands      : {', '.join(bands)}")
     print(f"Workers    : screening={args.workers}, band-download={args.download_workers}")
     print(f"Output     : {args.output}")
@@ -565,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     manifest = download_selected(
         fetcher, selected, items_by_id, roi, bbox, args.output,
-        args.resolution, min_band_coverage, args.mask_roi,
+        args.resolution, min_band_coverage, args.mask_clouds,
     )
     args.output.mkdir(parents=True, exist_ok=True)
     manifest_path = args.output / "download_manifest.csv"
@@ -580,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
         "date_range": {"start": args.start, "end": args.end},
         "scl_cloud_limit_fraction": cloud_limit,
         "scl_cloud_limit_percent": cloud_limit * 100.0,
-        "roi_mask_applied": args.mask_roi,
+        "cloud_mask_applied": args.mask_clouds,
         "scl_cloud_classes": sorted(SCL_CLOUD_CLASSES),
         "resolution_m": args.resolution,
         "min_band_coverage": min_band_coverage,
