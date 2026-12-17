@@ -13,7 +13,7 @@ Screening policy (ROI pixels only):
 
 Run from the thesis repository:
     python -X utf8 scripts/download_sentinel2_interactive.py \\
-        --roi ../Data/RoI/Extent.geojson --start 2020-01-01 --end 2025-12-31
+        --roi ../Data/RoI/Farms_subset.geojson --start 2020-01-01 --end 2025-12-31
 
 GeoDataEngine source can be supplied with GEODATAENGINE_SRC if it is not in
 the sibling Projects/GeoDataEngine checkout.
@@ -73,10 +73,10 @@ DEFAULT_BANDS = (
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--roi", type=Path, default=_REPO.parent / "Data" / "RoI" / "Extent.geojson")
+    parser.add_argument("--roi", type=Path, default=_REPO.parent / "Data" / "RoI" / "Farms_subset.geojson")
     parser.add_argument("--start", default="2020-01-01", help="Inclusive start date (YYYY-MM-DD)")
-    parser.add_argument("--end", default=date.today().isoformat(), help="Inclusive end date (YYYY-MM-DD)")
-    parser.add_argument("--output", type=Path, default=_REPO.parent / "Data" / "Sentinel2" / "scenes")
+    parser.add_argument("--end", default="2025-12-31", help="Inclusive end date (YYYY-MM-DD)")
+    parser.add_argument("--output", type=Path, default=_REPO.parent / "Data" / "Processed" / "satellite" / "mpc_sentinel2_l2a_farms_subset_2020_2025")
     parser.add_argument("--max-cloud", type=float, default=DEFAULT_CLOUD_LIMIT,
                         help="Maximum SCL-derived ROI cloud fraction (0..1; default 0.20)")
     parser.add_argument("--resolution", type=float, default=10.0)
