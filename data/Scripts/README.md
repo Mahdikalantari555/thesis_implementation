@@ -38,6 +38,10 @@ index.
 | `run_metric_workflow_local.py` | Local METRIC end-to-end driver |
 | `sentinel2_to_hf.ipynb` | Sentinel-2 → arrays (exploratory) |
 
+## Current Sentinel-2 downloader
+
+The legacy `download_sentinel2_pc.py` remains a historical utility. The current GeoDataEngine-based interactive Sentinel-2 L2A downloader is maintained at [`scripts/download_sentinel2_interactive.py`](../../scripts/download_sentinel2_interactive.py); it screens ROI pixels from SCL before presenting a terminal selection list.
+
 ## Notes
 
 - Nothing in here is imported by `thesis_implementation/`; treat as archived
