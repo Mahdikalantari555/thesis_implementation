@@ -8,7 +8,7 @@
 4. Sign each candidate item and read only its SCL COG window. Rasterize the ROI on the SCL grid and calculate statistics only for ROI pixel centres.
 5. Qualify a scene when SCL cloud/shadow/cirrus/snow classes occupy no more than the configured threshold (default 20%), and SCL nodata (0) and defective/saturated (1) fractions are both zero.
 6. Display qualifying scene rows and wait for an explicit selection and confirmation.
-7. Download selected items through GeoDataEngine's Sentinel-2 band downloader. Use a unique directory per acquisition date, MGRS tile, and item suffix to avoid same-date tile collisions.
+7. Download selected items through GeoDataEngine's Sentinel-2 band downloader. Invoke the downloader once per requested band because its current multi-band loop evaluates a NumPy array as a boolean; this isolates the defect without modifying GeoDataEngine. Apply the valid-pixel coverage threshold to the red band only (QA bands legitimately contain zero-valued clear pixels). Use a unique directory per acquisition date, MGRS tile, and item suffix to avoid same-date tile collisions.
 
 ## SCL Interpretation
 
