@@ -53,7 +53,7 @@ import rasterio
 from rasterio.features import geometry_mask, geometry_window
 from rasterio.windows import Window
 from shapely.geometry import mapping, shape
-from shapely.ops import transform as transform_geometry
+from shapely.ops import transform as transform_geometry, unary_union
 from pyproj import Transformer
 from tqdm import tqdm
 
@@ -109,7 +109,7 @@ def load_roi(path: Path):
     geometries = [geom for geom in frame.geometry if geom is not None and not geom.is_empty]
     if not geometries:
         raise ValueError(f"ROI has no usable geometry: {path}")
-    roi = gpd.GeoSeries(geometries, crs=frame.crs).union_all()
+    roi = unary_union(geometries)
     if not roi.is_valid:
         roi = roi.buffer(0)
     roi = transform_geometry(
@@ -294,9 +294,15 @@ def download_selected(
         id_tag = re.sub(r"[^A-Za-z0-9_-]", "", record["item_id"])[-8:]
         scene_dir = output / f"sentinel_{date_tag}_{tile_tag}_{id_tag}"
         if scene_dir.exists() and any(scene_dir.iterdir()):
-            print(f"[{index}/{len(selected)}] SKIP existing non-empty directory: {scene_dir}")
-            manifest.append({**record, "status": "skipped_existing", "directory": str(scene_dir), "bands": ""})
-            continue
+            expected = [scene_dir / f"{band}.tif" for band in fetcher.bands]
+            complete = (scene_dir / "MTL.json").is_file() and all(path.is_file() for path in expected)
+            if complete:
+                print(f"[{index}/{len(selected)}] SKIP completed scene: {scene_dir}")
+                manifest.append({**record, "status": "skipped_existing", "directory": str(scene_dir), "bands": ",".join(fetcher.bands)})
+                continue
+            raise FileExistsError(
+                f"Output directory exists but is incomplete; preserving it: {scene_dir}"
+            )
 
         scene_dir.mkdir(parents=True, exist_ok=True)
         print(f"\n[{index}/{len(selected)}] Downloading {record['date']} | {record['tile']} | {record['item_id']}")
@@ -387,6 +393,14 @@ def main(argv: list[str] | None = None) -> int:
     records.sort(key=lambda row: (row["date"], row["tile"], row["item_id"]))
     qualifying = [row for row in records if row["qualifies"]]
     failed = sum(row["status"] == "error" for row in records)
+    args.output.mkdir(parents=True, exist_ok=True)
+    screening_path = args.output / "screening_report.csv"
+    screening_fields = sorted({key for row in records for key in row})
+    with screening_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=screening_fields)
+        writer.writeheader()
+        writer.writerows(records)
+    print(f"Screening report: {screening_path}")
 
     print(f"\nScreened: {len(records)} | qualifying: {len(qualifying)} | rejected/errors: {len(records) - len(qualifying)} (screen errors: {failed})")
     if not qualifying:
@@ -438,11 +452,12 @@ def main(argv: list[str] | None = None) -> int:
         "failed_downloads": sum(row["status"] == "failed" for row in manifest),
         "selected_dates": sorted({row["date"] for row in selected}),
         "manifest": str(manifest_path),
+        "screening_report": str(screening_path),
         "wall_time_s": round(time.monotonic() - started, 2),
     }
     (args.output / "run_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print("\n" + json.dumps(summary, indent=2))
-    return 0
+    return 1 if summary["failed_downloads"] else 0
 
 
 if __name__ == "__main__":
