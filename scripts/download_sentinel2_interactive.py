@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import inspect
 import os
 import re
 import shutil
@@ -472,6 +473,31 @@ def download_selected(
     return manifest
 
 
+def build_fetcher(bands: list[str], download_workers: int) -> SentinelPlanetaryComputerFetcher:
+    """Construct GeoDataEngine fetcher across old and current source versions."""
+    kwargs: dict[str, Any] = {
+        "collection": COLLECTION,
+        "bands": bands,
+        "max_cloud_cover": 100.0,  # STAC cloud metadata is not the QA decision.
+    }
+    parameters = inspect.signature(SentinelPlanetaryComputerFetcher).parameters
+    supports_workers = (
+        "download_workers" in parameters
+        or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+    )
+    if supports_workers:
+        kwargs["download_workers"] = download_workers
+    else:
+        source = inspect.getfile(SentinelPlanetaryComputerFetcher)
+        print(
+            "WARNING: this GeoDataEngine checkout does not support "
+            f"--download-workers (loaded from {source}). "
+            "Continuing with serial band downloads. Update GeoDataEngine "
+            "to enable parallel band reads."
+        )
+    return SentinelPlanetaryComputerFetcher(**kwargs)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.smoke:
@@ -518,12 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Output     : {args.output}")
     print("Phase 1/2  : searching and screening SCL only; no reflectance bands downloaded")
 
-    fetcher = SentinelPlanetaryComputerFetcher(
-        collection=COLLECTION,
-        bands=bands,
-        max_cloud_cover=100.0,  # STAC cloud metadata is not the QA decision.
-        download_workers=args.download_workers,
-    )
+    fetcher = build_fetcher(bands, args.download_workers)
     items = fetcher._search_scenes_by_bbox(bbox, start, end, 0.0)
     if args.limit > 0:
         items = items[:args.limit]
