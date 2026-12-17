@@ -1,0 +1,449 @@
+"""Interactive Sentinel-2 L2A downloader with pixel-level SCL screening.
+
+The script uses GeoDataEngine's SentinelPlanetaryComputerFetcher for MPC
+catalog access, signing, clipped band downloads, and MTL metadata. Before any
+reflectance download it reads only the Sentinel-2 Scene Classification Layer
+(SCL) over the actual ROI and presents qualifying acquisitions for selection.
+
+Screening policy (ROI pixels only):
+- Scene footprint must cover the complete ROI.
+- SCL cloud/shadow/cirrus/snow classes (3, 8, 9, 10, 11) must occupy <= 20%.
+- SCL no-data (0) and defective/saturated (1) pixels must both be absent.
+- STAC eo:cloud_cover is displayed as metadata, never used as the pixel QA.
+
+Run from the thesis repository:
+    python -X utf8 scripts/download_sentinel2_interactive.py \\
+        --roi ../Data/RoI/Extent.geojson --start 2020-01-01 --end 2025-12-31
+
+GeoDataEngine source can be supplied with GEODATAENGINE_SRC if it is not in
+the sibling Projects/GeoDataEngine checkout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, time as datetime_time
+from pathlib import Path
+from typing import Any
+
+# Resolve the sibling GeoDataEngine checkout without hard-coding one machine.
+_REPO = Path(__file__).resolve().parents[1]
+_GDE_CANDIDATES = [
+    Path(os.environ["GEODATAENGINE_SRC"]) if os.environ.get("GEODATAENGINE_SRC") else None,
+    Path.home() / "RS" / "Projects" / "GeoDataEngine" / "src",
+    _REPO.parents[1] / "Projects" / "GeoDataEngine" / "src",
+]
+for _candidate in _GDE_CANDIDATES:
+    if _candidate is not None and (_candidate / "data_engine").is_dir():
+        sys.path.insert(0, str(_candidate))
+        break
+
+import geopandas as gpd
+import numpy as np
+import planetary_computer
+import rasterio
+from rasterio.features import geometry_mask, geometry_window
+from rasterio.windows import Window
+from shapely.geometry import mapping, shape
+from shapely.ops import transform as transform_geometry
+from pyproj import Transformer
+from tqdm import tqdm
+
+from data_engine.io.compression import CompressionSettings
+from data_engine.io.planetary_computer_fetcher import SentinelPlanetaryComputerFetcher
+
+
+COLLECTION = "sentinel-2-l2a"
+DEFAULT_CLOUD_LIMIT = 0.20
+SCL_CLOUD_CLASSES = frozenset({3, 8, 9, 10, 11})
+SCL_NODATA_CLASS = 0
+SCL_DEFECTIVE_CLASS = 1
+DEFAULT_BANDS = (
+    "blue,green,red,nir08,swir16,swir22,qa60,scl"
+)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--roi", type=Path, default=_REPO.parent / "Data" / "RoI" / "Extent.geojson")
+    parser.add_argument("--start", default="2020-01-01", help="Inclusive start date (YYYY-MM-DD)")
+    parser.add_argument("--end", default=date.today().isoformat(), help="Inclusive end date (YYYY-MM-DD)")
+    parser.add_argument("--output", type=Path, default=_REPO.parent / "Data" / "Sentinel2" / "scenes")
+    parser.add_argument("--max-cloud", type=float, default=DEFAULT_CLOUD_LIMIT,
+                        help="Maximum SCL-derived ROI cloud fraction (0..1; default 0.20)")
+    parser.add_argument("--resolution", type=float, default=10.0)
+    parser.add_argument("--min-band-coverage", type=float, default=0.95,
+                        help="Minimum valid red-band coverage required by GeoDataEngine")
+    parser.add_argument("--bands", default=DEFAULT_BANDS,
+                        help="Comma-separated GeoDataEngine band names")
+    parser.add_argument("--workers", type=int, default=8, help="Parallel SCL screening workers")
+    parser.add_argument("--limit", type=int, default=0, help="Optional catalog item cap (0 = unlimited)")
+    return parser.parse_args(argv)
+
+
+def parse_date_range(start_text: str, end_text: str) -> tuple[datetime, datetime]:
+    try:
+        start = datetime.combine(date.fromisoformat(start_text), datetime_time.min)
+        end = datetime.combine(date.fromisoformat(end_text), datetime_time.max)
+    except ValueError as exc:
+        raise ValueError("Dates must use YYYY-MM-DD format") from exc
+    if start > end:
+        raise ValueError("--start must be on or before --end")
+    return start, end
+
+
+def load_roi(path: Path):
+    if not path.is_file():
+        raise FileNotFoundError(f"ROI file does not exist: {path}")
+    frame = gpd.read_file(path)
+    if frame.empty or frame.crs is None:
+        raise ValueError(f"ROI must contain non-empty geometries and a defined CRS: {path}")
+    geometries = [geom for geom in frame.geometry if geom is not None and not geom.is_empty]
+    if not geometries:
+        raise ValueError(f"ROI has no usable geometry: {path}")
+    roi = gpd.GeoSeries(geometries, crs=frame.crs).union_all()
+    if not roi.is_valid:
+        roi = roi.buffer(0)
+    roi = transform_geometry(
+        Transformer.from_crs(frame.crs, "EPSG:4326", always_xy=True).transform,
+        roi,
+    )
+    if roi.is_empty or not roi.is_valid:
+        raise ValueError("ROI is empty or invalid after conversion to EPSG:4326")
+    return roi, [float(value) for value in roi.bounds]
+
+
+def _scl_roi_pixels(item: Any, roi_wgs84) -> tuple[np.ndarray, dict[str, Any]]:
+    """Read only the SCL COG window and return pixels whose centres lie in ROI."""
+    signed = planetary_computer.sign(item)
+    if "SCL" not in signed.assets:
+        raise RuntimeError(f"{item.id}: Sentinel-2 item has no SCL asset")
+
+    with rasterio.open(signed.assets["SCL"].href) as source:
+        if source.crs is None:
+            raise RuntimeError(f"{item.id}: SCL asset has no CRS")
+        roi_source = transform_geometry(
+            Transformer.from_crs("EPSG:4326", source.crs, always_xy=True).transform,
+            roi_wgs84,
+        )
+        window = geometry_window(source, [mapping(roi_source)])
+        window = window.intersection(Window(0, 0, source.width, source.height))
+        if window.width <= 0 or window.height <= 0:
+            raise RuntimeError(f"{item.id}: ROI does not intersect the SCL raster")
+        scl = source.read(1, window=window)
+        transform = source.window_transform(window)
+        inside = geometry_mask(
+            [mapping(roi_source)],
+            out_shape=scl.shape,
+            transform=transform,
+            invert=True,
+            all_touched=False,
+        )
+
+    values = np.asarray(scl)[inside]
+    if values.size == 0:
+        raise RuntimeError(f"{item.id}: ROI contains no SCL pixel centres")
+    return values, {"shape": list(scl.shape), "roi_pixels": int(values.size)}
+
+
+def measure_scl(item: Any, roi_wgs84) -> dict[str, Any]:
+    values, details = _scl_roi_pixels(item, roi_wgs84)
+    total = int(values.size)
+    nodata_fraction = float(np.count_nonzero(values == SCL_NODATA_CLASS) / total)
+    defective_fraction = float(np.count_nonzero(values == SCL_DEFECTIVE_CLASS) / total)
+    cloud_fraction = float(np.count_nonzero(np.isin(values, tuple(SCL_CLOUD_CLASSES))) / total)
+    return {
+        "cloud_fraction": cloud_fraction,
+        "nodata_fraction": nodata_fraction,
+        "defective_fraction": defective_fraction,
+        "roi_pixels": total,
+        "scl_window_shape": f"{details['shape'][0]}x{details['shape'][1]}",
+        "status": "ok",
+        "reason": None,
+    }
+
+
+def screen_item(item: Any, roi_wgs84, cloud_limit: float) -> dict[str, Any]:
+    scene_date = item.properties.get("datetime") or (
+        item.datetime.isoformat() if item.datetime else ""
+    )
+    tile = item.properties.get("s2:mgrs_tile") or item.properties.get("mgrs:grid_code") or "unknown"
+    base = {
+        "date": scene_date[:10],
+        "item_id": str(item.id),
+        "tile": str(tile),
+        "stac_cloud_cover": item.properties.get("eo:cloud_cover", item.properties.get("cloud_cover")),
+    }
+    try:
+        metrics = measure_scl(item, roi_wgs84)
+        qualifies = (
+            metrics["cloud_fraction"] <= cloud_limit
+            and metrics["nodata_fraction"] == 0.0
+            and metrics["defective_fraction"] == 0.0
+        )
+        return {**base, **metrics, "qualifies": bool(qualifies)}
+    except Exception as exc:
+        return {
+            **base,
+            "cloud_fraction": None,
+            "nodata_fraction": None,
+            "defective_fraction": None,
+            "roi_pixels": None,
+            "scl_window_shape": None,
+            "status": "error",
+            "reason": f"{type(exc).__name__}: {exc}",
+            "qualifies": False,
+        }
+
+
+def parse_selection(raw: str, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Accept row numbers, ranges, ISO dates, 'all', or 'q'."""
+    value = raw.strip().lower()
+    if value in {"q", "quit", "exit"}:
+        return []
+    if value == "all":
+        return list(records)
+    selected_indices: set[int] = set()
+    selected_dates: set[str] = set()
+    for token in (part.strip() for part in raw.split(",")):
+        if not token:
+            continue
+        if re.fullmatch(r"\d+-\d+", token):
+            first, last = (int(part) for part in token.split("-", 1))
+            if first > last:
+                first, last = last, first
+            selected_indices.update(range(first, last + 1))
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", token):
+            selected_dates.add(token)
+        elif token.isdigit():
+            selected_indices.add(int(token))
+        else:
+            raise ValueError(f"Unrecognized selection token: {token!r}")
+    if any(index < 1 or index > len(records) for index in selected_indices):
+        raise ValueError(f"Choose row numbers between 1 and {len(records)}")
+    chosen = [
+        record for index, record in enumerate(records, start=1)
+        if index in selected_indices or record["date"] in selected_dates
+    ]
+    # Preserve catalogue order and avoid duplicate rows.
+    return chosen
+
+
+def display_candidates(records: list[dict[str, Any]], cloud_limit: float) -> None:
+    print("\nSENTINEL-2 L2A — PIXEL-LEVEL SCL SCREENING")
+    print(f"Qualifying rule: cloud <= {cloud_limit:.1%}; no SCL nodata or defective pixels")
+    print("-" * 112)
+    print(f"{'#':>3}  {'DATE':10}  {'TILE':12}  {'SCL CLOUD':>10}  {'NODATA':>8}  {'STAC CLOUD':>10}  ITEM")
+    print("-" * 112)
+    for index, row in enumerate(records, start=1):
+        cloud = f"{row['cloud_fraction']:.1%}" if row["cloud_fraction"] is not None else "ERROR"
+        nodata = f"{row['nodata_fraction']:.1%}" if row["nodata_fraction"] is not None else "-"
+        stac = row["stac_cloud_cover"]
+        stac_text = f"{float(stac):.1f}%" if stac is not None else "n/a"
+        print(f"{index:>3}  {row['date']:10}  {row['tile'][:12]:12}  {cloud:>10}  {nodata:>8}  {stac_text:>10}  {row['item_id']}")
+    print("-" * 112)
+
+
+def interactive_select(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not records:
+        return []
+    print("\nSelection syntax: row numbers (1,3,5), ranges (1-4), dates (2024-06-01),")
+    print("                  'all' for every qualifying scene, or 'q' to cancel.")
+    while True:
+        try:
+            raw = input("Select scenes to download: ")
+        except (EOFError, KeyboardInterrupt):
+            print("\nSelection cancelled.")
+            return []
+        try:
+            chosen = parse_selection(raw, records)
+        except ValueError as exc:
+            print(f"Invalid selection: {exc}")
+            continue
+        if not chosen and raw.strip().lower() not in {"q", "quit", "exit"}:
+            print("No scenes selected. Enter a selection or 'q'.")
+            continue
+        return chosen
+
+
+def download_selected(
+    fetcher: SentinelPlanetaryComputerFetcher,
+    selected: list[dict[str, Any]],
+    items_by_id: dict[str, Any],
+    roi_wgs84,
+    bbox: list[float],
+    output: Path,
+    resolution: float,
+    min_coverage: float,
+) -> list[dict[str, Any]]:
+    output.mkdir(parents=True, exist_ok=True)
+    settings = CompressionSettings()
+    manifest: list[dict[str, Any]] = []
+    for index, record in enumerate(selected, start=1):
+        item = items_by_id[record["item_id"]]
+        date_tag = record["date"].replace("-", "")
+        tile_tag = re.sub(r"[^A-Za-z0-9_-]", "", record["tile"])[:12] or "tile"
+        id_tag = re.sub(r"[^A-Za-z0-9_-]", "", record["item_id"])[-8:]
+        scene_dir = output / f"sentinel_{date_tag}_{tile_tag}_{id_tag}"
+        if scene_dir.exists() and any(scene_dir.iterdir()):
+            print(f"[{index}/{len(selected)}] SKIP existing non-empty directory: {scene_dir}")
+            manifest.append({**record, "status": "skipped_existing", "directory": str(scene_dir), "bands": ""})
+            continue
+
+        scene_dir.mkdir(parents=True, exist_ok=True)
+        print(f"\n[{index}/{len(selected)}] Downloading {record['date']} | {record['tile']} | {record['item_id']}")
+        try:
+            files = fetcher.download_and_clip_bands(
+                item,
+                bbox,
+                scene_dir,
+                resolution=resolution,
+                min_coverage_ratio=min_coverage,
+                settings=settings,
+            )
+            mtl_path = fetcher._create_mtl_metadata(item, scene_dir)
+            fetcher._write_roi_sidecar(scene_dir, roi_wgs84)
+            band_names = sorted(files)
+            row = {
+                **record,
+                "status": "downloaded",
+                "directory": str(scene_dir),
+                "bands": ",".join(band_names),
+                "mtl_file": str(mtl_path),
+            }
+            manifest.append(row)
+            print(f"  DONE: {len(band_names)} bands -> {scene_dir}")
+        except Exception as exc:
+            shutil.rmtree(scene_dir, ignore_errors=True)
+            row = {
+                **record,
+                "status": "failed",
+                "directory": str(scene_dir),
+                "bands": "",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            manifest.append(row)
+            print(f"  FAILED: {row['error']}")
+
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if not 0.0 <= args.max_cloud <= 1.0:
+        raise SystemExit("--max-cloud must be between 0 and 1 (e.g. 0.20)")
+    if args.workers < 1:
+        raise SystemExit("--workers must be >= 1")
+    if args.min_band_coverage <= 0.0 or args.min_band_coverage > 1.0:
+        raise SystemExit("--min-band-coverage must be in (0, 1]")
+
+    start, end = parse_date_range(args.start, args.end)
+    roi, bbox = load_roi(args.roi)
+    bands = [part.strip() for part in args.bands.split(",") if part.strip()]
+    if "scl" not in bands:
+        raise SystemExit("The download band list must include 'scl' for QA provenance")
+
+    print("GeoDataEngine / Microsoft Planetary Computer")
+    print(f"Collection : {COLLECTION}")
+    print(f"ROI        : {args.roi}")
+    print(f"Date range : {start.date()} .. {end.date()} (inclusive)")
+    print(f"Cloud limit: {args.max_cloud:.1%} (measured from SCL pixels inside ROI)")
+    print(f"Output     : {args.output}")
+    print("Phase 1/2  : searching and screening SCL only; no reflectance bands downloaded")
+
+    fetcher = SentinelPlanetaryComputerFetcher(
+        collection=COLLECTION,
+        bands=bands,
+        max_cloud_cover=100.0,  # STAC cloud metadata is not the QA decision.
+    )
+    items = fetcher._search_scenes_by_bbox(bbox, start, end, 0.0)
+    if args.limit > 0:
+        items = items[:args.limit]
+    covered = []
+    for item in items:
+        try:
+            if shape(item.geometry).covers(roi):
+                covered.append(item)
+        except Exception:
+            continue
+    print(f"Catalog items: {len(items)} | complete ROI footprints: {len(covered)}")
+    if not covered:
+        print("No Sentinel-2 L2A scene footprint fully covers the ROI.")
+        return 0
+
+    records: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures = {pool.submit(screen_item, item, roi, args.max_cloud): item for item in covered}
+        for future in tqdm(as_completed(futures), total=len(futures), desc="SCL screening", unit="scene"):
+            records.append(future.result())
+    records.sort(key=lambda row: (row["date"], row["tile"], row["item_id"]))
+    qualifying = [row for row in records if row["qualifies"]]
+    failed = sum(row["status"] == "error" for row in records)
+
+    print(f"\nScreened: {len(records)} | qualifying: {len(qualifying)} | rejected/errors: {len(records) - len(qualifying)} (screen errors: {failed})")
+    if not qualifying:
+        print("No scenes passed the pixel-level SCL criteria. Nothing was downloaded.")
+        return 0
+
+    display_candidates(qualifying, args.max_cloud)
+    selected = interactive_select(qualifying)
+    if not selected:
+        print("No download requested.")
+        return 0
+
+    selected_ids = {row["item_id"] for row in selected}
+    items_by_id = {str(item.id): item for item in covered if str(item.id) in selected_ids}
+    if set(items_by_id) != selected_ids:
+        raise RuntimeError("Internal selection mismatch: one or more selected catalog items are missing")
+
+    print(f"\nSelected {len(selected)} scene(s) across {len({row['date'] for row in selected})} date(s).")
+    confirm = input("Start downloads? [y/N]: ").strip().lower()
+    if confirm not in {"y", "yes"}:
+        print("Download cancelled.")
+        return 0
+
+    started = time.monotonic()
+    manifest = download_selected(
+        fetcher, selected, items_by_id, roi, bbox, args.output,
+        args.resolution, args.min_band_coverage,
+    )
+    args.output.mkdir(parents=True, exist_ok=True)
+    manifest_path = args.output / "download_manifest.csv"
+    fields = sorted({key for row in manifest for key in row})
+    with manifest_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(manifest)
+    summary = {
+        "collection": COLLECTION,
+        "roi": str(args.roi),
+        "date_range": {"start": args.start, "end": args.end},
+        "scl_cloud_limit": args.max_cloud,
+        "scl_cloud_classes": sorted(SCL_CLOUD_CLASSES),
+        "nodata_class": SCL_NODATA_CLASS,
+        "defective_class": SCL_DEFECTIVE_CLASS,
+        "screened_scenes": len(records),
+        "qualifying_scenes": len(qualifying),
+        "selected_scenes": len(selected),
+        "downloaded": sum(row["status"] == "downloaded" for row in manifest),
+        "skipped_existing": sum(row["status"] == "skipped_existing" for row in manifest),
+        "failed_downloads": sum(row["status"] == "failed" for row in manifest),
+        "selected_dates": sorted({row["date"] for row in selected}),
+        "manifest": str(manifest_path),
+        "wall_time_s": round(time.monotonic() - started, 2),
+    }
+    (args.output / "run_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print("\n" + json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
