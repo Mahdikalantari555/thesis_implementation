@@ -67,7 +67,8 @@ SCL_CLOUD_CLASSES = frozenset({3, 8, 9, 10, 11})
 SCL_NODATA_CLASS = 0
 SCL_DEFECTIVE_CLASS = 1
 DEFAULT_BANDS = (
-    "blue,green,red,nir08,swir16,swir22,qa60,scl"
+    "blue,green,red,rededge05,rededge06,rededge07,nir08,nir08a,"
+    "swir16,swir22,qa60,scl"
 )
 
 
@@ -85,6 +86,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--bands", default=DEFAULT_BANDS,
                         help="Comma-separated GeoDataEngine band names")
     parser.add_argument("--workers", type=int, default=8, help="Parallel SCL screening workers")
+    parser.add_argument(
+        "--download-workers", type=int, default=4,
+        help="Parallel Sentinel-2 band COG reads per scene (default: 4)",
+    )
     parser.add_argument("--limit", type=int, default=0, help="Optional catalog item cap (0 = unlimited)")
     parser.add_argument("--smoke", action="store_true", help="Run offline synthetic self-checks; do not contact MPC or write scene data")
     return parser.parse_args(argv)
@@ -382,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--max-cloud must be between 0 and 1 (e.g. 0.20)")
     if args.workers < 1:
         raise SystemExit("--workers must be >= 1")
+    if args.download_workers < 1:
+        raise SystemExit("--download-workers must be >= 1")
     if args.min_band_coverage <= 0.0 or args.min_band_coverage > 1.0:
         raise SystemExit("--min-band-coverage must be in (0, 1]")
 
@@ -398,6 +405,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"ROI        : {args.roi}")
     print(f"Date range : {start.date()} .. {end.date()} (inclusive)")
     print(f"Cloud limit: {args.max_cloud:.1%} (measured from SCL pixels inside ROI)")
+    print(f"Resolution : {args.resolution:g} m")
+    print(f"Band coverage: {args.min_band_coverage:.1%} (red-band valid pixels)")
+    print(f"Bands      : {', '.join(bands)}")
+    print(f"Workers    : screening={args.workers}, band-download={args.download_workers}")
     print(f"Output     : {args.output}")
     print("Phase 1/2  : searching and screening SCL only; no reflectance bands downloaded")
 
@@ -405,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         collection=COLLECTION,
         bands=bands,
         max_cloud_cover=100.0,  # STAC cloud metadata is not the QA decision.
+        download_workers=args.download_workers,
     )
     items = fetcher._search_scenes_by_bbox(bbox, start, end, 0.0)
     if args.limit > 0:
@@ -478,6 +490,11 @@ def main(argv: list[str] | None = None) -> int:
         "date_range": {"start": args.start, "end": args.end},
         "scl_cloud_limit": args.max_cloud,
         "scl_cloud_classes": sorted(SCL_CLOUD_CLASSES),
+        "resolution_m": args.resolution,
+        "min_band_coverage": args.min_band_coverage,
+        "bands": bands,
+        "screening_workers": args.workers,
+        "download_workers": args.download_workers,
         "nodata_class": SCL_NODATA_CLASS,
         "defective_class": SCL_DEFECTIVE_CLASS,
         "screened_scenes": len(records),
