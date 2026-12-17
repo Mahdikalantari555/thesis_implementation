@@ -353,7 +353,6 @@ def download_selected(
                 settings=settings,
             )
             mtl_path = fetcher._create_mtl_metadata(item, scene_dir)
-            fetcher._write_roi_sidecar(scene_dir, roi_wgs84)
             band_names = sorted(files)
             row = {
                 **record,
