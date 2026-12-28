@@ -28,8 +28,8 @@
 phenology-aware anomaly detection** on field-level Landsat time series for sugarcane
 water-and-salinity stress (Amirkabir agro-industry, Khuzestan, Iran; ~490 fields;
 Landsat/METRIC 2013–2026 + ERA5). It learns *normal* multi-year crop phenology and flags
-deviations **without labeled stress data**. Owner: Mahdi Kalantari; Shahid Beheshti
-University, Remote Sensing & Geoinformatics.
+deviations **without labeled stress data**. Owner: Mahdi Kalantari; University of Tehran,
+Remote Sensing & Geoinformatics.
 
 Core stance: detect **phenology-phase anomalies** (deviation from the normal curve *at the
 same growth phase*), not day-of-year or raw magnitude. The CWSI affine proxy is
