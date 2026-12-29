@@ -161,3 +161,12 @@ Open questions (surface before any detector/model change):
    currently only L2 candidate boundaries; no L4 harvest agreement, and the two
    reviewed examples are now contradicted by the spatial evidence above.
 4. No detector change, no retraining and no commit has been made on this critique.
+
+## Heuristic phase index — open (2026-12-29)
+Registered from biospectra Exp39: `cropstress_agent/backend/app/detection/phase_index.py`,
+doc `docs/heuristic-phase-index-fa.md`. Left open for continuation:
+- [ ] Non-harvest declines as stress candidates (decline inside growth/peak
+  without harvest pattern -> field-visit priority).
+- [ ] Complete the signal: meteorology (ERA5), LST and soil indices
+  (BSI/salinity/brightness) beside combined cover.
+- [ ] Dust-day false-alarm check, smaller injection sweep, ratoon separation.
